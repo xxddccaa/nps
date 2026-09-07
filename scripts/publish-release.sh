@@ -21,7 +21,9 @@ fi
 gh release upload "$tag" --repo "$repo" dist/*_client.tar.gz dist/*_server.tar.gz dist/BUILDINFO.txt dist/SHA256SUMS --clobber
 verify_dir=$(mktemp -d)
 trap 'rm -rf "$verify_dir"' EXIT
-gh api "repos/$repo/releases/tags/$tag" --jq '.assets[] | [.name, (.digest // "")] | @tsv' > "$verify_dir/remote.tsv"
+# The tag endpoint does not expose draft releases; use the resolved API URL.
+release_api_url=$(gh release view "$tag" --repo "$repo" --json apiUrl --jq .apiUrl)
+gh api "$release_api_url" --jq '.assets[] | [.name, (.digest // "")] | @tsv' > "$verify_dir/remote.tsv"
 test "$(wc -l < "$verify_dir/remote.tsv")" -eq 36
 while IFS=$'\t' read -r name digest; do
   test -f "dist/$name"
