@@ -19,11 +19,11 @@ build_target() {
   for role in server client; do
     executable=nps
     [[ $role == client ]] && executable=npc
-    local source="cmd/$executable/$executable.go"
+    local source="./cmd/$executable"
     [[ $goos == windows ]] && executable+=.exe
     printf 'Building %s %s\n' "$target" "$role"
     CGO_ENABLED=0 GOOS="$goos" GOARCH="$arch" GOARM="$arm" GOMIPS=softfloat GOMIPS64=softfloat \
-      go build -p 2 -trimpath -ldflags "-s -w -X ehang.io/nps/lib/version.BuildGOARM=$arm -X ehang.io/nps/lib/version.Commit=$commit" \
+      go build -p 2 -buildvcs=true -trimpath -ldflags "-s -w -X ehang.io/nps/lib/version.BuildGOARM=$arm -X ehang.io/nps/lib/version.Commit=$commit" \
       -o "$staging/$executable" "$source"
     cp LICENSE "$staging/LICENSE"
     tar -czf "dist/${target}_${role}.tar.gz" -C "$staging" "$executable" LICENSE

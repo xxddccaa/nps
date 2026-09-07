@@ -28,8 +28,9 @@ for target in "${targets[@]}"; do
     grep -q "GOOS=$goos$" <<< "$metadata"
     grep -q "GOARCH=$arch$" <<< "$metadata"
     grep -q 'CGO_ENABLED=0$' <<< "$metadata"
-    grep -q "lib/version.Commit=$commit" <<< "$metadata"
-    if [[ $variant == v* ]]; then grep -q "lib/version.BuildGOARM=${variant#v}" <<< "$metadata"; fi
+    grep -q "vcs.revision=$commit$" <<< "$metadata"
+    grep -q 'vcs.modified=false$' <<< "$metadata"
+    if [[ $variant == v* ]]; then grep -q "GOARM=${variant#v}" <<< "$metadata"; fi
     file "$verify_dir/$executable"
     rm "$verify_dir/$executable"
     ((count+=1))
