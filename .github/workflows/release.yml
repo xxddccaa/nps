@@ -1,0 +1,18 @@
+name: Validate CLI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.9'
+      - run: bash scripts/test-cli.sh
+      - run: bash build.assets.sh linux_amd64

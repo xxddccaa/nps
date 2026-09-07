@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export GOTOOLCHAIN=go1.24.9
+export GOMAXPROCS=4
+# Legacy mux/pmux tests start fixed-port services and include infinite waits.
+go test -race -p 2 ./lib/nps_mux -run '^TestReceive' -count=1 -timeout=90s
+go test -race -p 2 ./lib/install ./lib/config ./lib/conn ./server/proxy -count=1 -timeout=120s
+mkdir -p test-results/bin
+CGO_ENABLED=0 go build -p 2 -o test-results/bin/nps ./cmd/nps/nps.go
+CGO_ENABLED=0 go build -p 2 -o test-results/bin/npc ./cmd/npc/npc.go
+test-results/bin/nps -version
+test-results/bin/npc -version
+go test ./tests -v -count=1 -timeout=15m
