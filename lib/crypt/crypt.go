@@ -5,12 +5,11 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/md5"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"math/rand"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -70,14 +69,24 @@ func Md5(s string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Generating Random Verification Key
+// GetRandomString returns l characters from [0-9a-z] read from crypto/rand.
+// It generates the web password, auth keys and vkeys, so it must not be
+// derivable from the time nps started.
 func GetRandomString(l int) string {
-	str := "0123456789abcdefghijklmnopqrstuvwxyz"
-	bytes := []byte(str)
-	result := []byte{}
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
-	for i := 0; i < l; i++ {
-		result = append(result, bytes[r.Intn(len(bytes))])
+	const charset = "0123456789abcdefghijklmnopqrstuvwxyz"
+	// Bytes >= 252 are rejected so every character is equally likely.
+	const limit = 256 - 256%len(charset)
+	result := make([]byte, 0, l)
+	buf := make([]byte, l+8)
+	for len(result) < l {
+		if _, err := rand.Read(buf); err != nil {
+			panic(err)
+		}
+		for _, b := range buf {
+			if int(b) < limit && len(result) < l {
+				result = append(result, charset[int(b)%len(charset)])
+			}
+		}
 	}
 	return string(result)
 }
