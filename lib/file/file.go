@@ -3,12 +3,14 @@ package file
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/astaxie/beego/logs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"ehang.io/nps/lib/common"
 	"ehang.io/nps/lib/rate"
@@ -41,27 +43,40 @@ type JsonDb struct {
 }
 
 func (s *JsonDb) LoadTaskFromJsonFile() {
-	loadSyncMapFromFile(s.TaskFilePath, func(v string) {
+	loadSyncMapFromFile(s.TaskFilePath, func(v string) bool {
 		var err error
 		post := new(Tunnel)
-		if json.Unmarshal([]byte(v), &post) != nil {
-			return
+		if json.Unmarshal([]byte(v), &post) != nil || post == nil || post.Client == nil {
+			return false
 		}
 		if post.Client, err = s.GetClient(post.Client.Id); err != nil {
-			return
+			return false
+		}
+		if post.Target == nil {
+			post.Target = new(Target)
+		}
+		if post.Flow == nil {
+			post.Flow = new(Flow)
 		}
 		s.Tasks.Store(post.Id, post)
 		if post.Id > int(s.TaskIncreaseId) {
 			s.TaskIncreaseId = int32(post.Id)
 		}
+		return true
 	})
 }
 
 func (s *JsonDb) LoadClientFromJsonFile() {
-	loadSyncMapFromFile(s.ClientFilePath, func(v string) {
+	loadSyncMapFromFile(s.ClientFilePath, func(v string) bool {
 		post := new(Client)
-		if json.Unmarshal([]byte(v), &post) != nil {
-			return
+		if json.Unmarshal([]byte(v), &post) != nil || post == nil {
+			return false
+		}
+		if post.Cnf == nil {
+			post.Cnf = new(Config)
+		}
+		if post.Flow == nil {
+			post.Flow = new(Flow)
 		}
 		if post.RateLimit > 0 {
 			post.Rate = rate.NewRate(int64(post.RateLimit * 1024))
@@ -74,23 +89,31 @@ func (s *JsonDb) LoadClientFromJsonFile() {
 		if post.Id > int(s.ClientIncreaseId) {
 			s.ClientIncreaseId = int32(post.Id)
 		}
+		return true
 	})
 }
 
 func (s *JsonDb) LoadHostFromJsonFile() {
-	loadSyncMapFromFile(s.HostFilePath, func(v string) {
+	loadSyncMapFromFile(s.HostFilePath, func(v string) bool {
 		var err error
 		post := new(Host)
-		if json.Unmarshal([]byte(v), &post) != nil {
-			return
+		if json.Unmarshal([]byte(v), &post) != nil || post == nil || post.Client == nil {
+			return false
 		}
 		if post.Client, err = s.GetClient(post.Client.Id); err != nil {
-			return
+			return false
+		}
+		if post.Target == nil {
+			post.Target = new(Target)
+		}
+		if post.Flow == nil {
+			post.Flow = new(Flow)
 		}
 		s.Hosts.Store(post.Id, post)
 		if post.Id > int(s.HostIncreaseId) {
 			s.HostIncreaseId = int32(post.Id)
 		}
+		return true
 	})
 }
 
@@ -157,7 +180,10 @@ func (s *JsonDb) GetHostId() int32 {
 	return atomic.AddInt32(&s.HostIncreaseId, 1)
 }
 
-func loadSyncMapFromFile(filePath string, f func(value string)) {
+// loadSyncMapFromFile feeds each stored record to f, which reports whether it
+// could be loaded. If any record fails, the original file is backed up first:
+// the next periodic save rewrites it with only the records that loaded.
+func loadSyncMapFromFile(filePath string, f func(value string) bool) {
 	if !common.FileExists(filePath) {
 		return
 	}
@@ -165,8 +191,22 @@ func loadSyncMapFromFile(filePath string, f func(value string)) {
 	if err != nil {
 		panic(err)
 	}
+	bad := 0
 	for _, v := range strings.Split(string(b), "\n"+common.CONN_DATA_SEQ) {
-		f(v)
+		if strings.TrimSpace(v) == "" {
+			continue
+		}
+		if !f(v) {
+			bad++
+		}
+	}
+	if bad > 0 {
+		backup := fmt.Sprintf("%s.corrupt-%d", filePath, time.Now().UnixNano())
+		if err := os.WriteFile(backup, b, 0600); err != nil {
+			logs.Error("%s: %d record(s) could not be loaded and the backup failed: %v", filePath, bad, err)
+			return
+		}
+		logs.Error("%s: %d record(s) could not be loaded; the original file was saved to %s", filePath, bad, backup)
 	}
 }
 
