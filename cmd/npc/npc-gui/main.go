@@ -60,7 +60,7 @@ func main() {
 		Height:           600,
 		MinWidth:         760,
 		MinHeight:        520,
-		BackgroundColour: application.NewRGB(27, 38, 54),
+		BackgroundColour: startupBackgroundColour(savedThemeMode(), systemUsesDarkMode()),
 		Hidden:           hasHiddenFlag(os.Args[1:]),
 	})
 
