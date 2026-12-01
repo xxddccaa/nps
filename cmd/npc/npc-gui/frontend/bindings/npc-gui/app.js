@@ -11,19 +11,25 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * AddShortcut 添加手工填写的客户端（参数为 ShortClient 的 JSON），校验与查重都在后端完成
  * @param {string} arg
- * @returns {$CancellablePromise<void>}
+ * @returns {$CancellablePromise<$models.AddShortcutResult>}
  */
 export function AddShortcut(arg) {
-    return $Call.ByID(1551262862, arg);
+    return $Call.ByID(1551262862, arg).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
 }
 
 /**
+ * AddShortcutFromBase64 添加快捷启动命令对应的客户端，兼容原文 nps:、标准/URL 安全、有无填充的 Base64
  * @param {string} s
- * @returns {$CancellablePromise<void>}
+ * @returns {$CancellablePromise<$models.AddShortcutResult>}
  */
 export function AddShortcutFromBase64(s) {
-    return $Call.ByID(1504335541, s);
+    return $Call.ByID(1504335541, s).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
 }
 
 /**
@@ -32,7 +38,7 @@ export function AddShortcutFromBase64(s) {
  */
 export function CheckForUpdate() {
     return $Call.ByID(2347956003).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType1($result);
+        return $$createType2($result);
     }));
 }
 
@@ -68,7 +74,7 @@ export function GetAppVersion() {
  */
 export function GetConnectionLogs(clientId) {
     return $Call.ByID(1455453564, clientId).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType3($result);
+        return $$createType4($result);
     }));
 }
 
@@ -86,7 +92,7 @@ export function GetDefaultLogDir() {
  */
 export function GetGuiSettings() {
     return $Call.ByID(3468339871).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType4($result);
+        return $$createType5($result);
     }));
 }
 
@@ -95,7 +101,7 @@ export function GetGuiSettings() {
  */
 export function GetShortcuts() {
     return $Call.ByID(737927018).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType7($result);
     }));
 }
 
@@ -154,11 +160,25 @@ export function ToggleClient(name, addr, key, tls, runningState) {
     return $Call.ByID(1335627254, name, addr, key, tls, runningState);
 }
 
+/**
+ * UpdateShortcut 编辑已有客户端，oldAddr/oldKey 定位原条目；地址、密钥或 TLS 变化时重启正在运行的客户端
+ * @param {string} oldAddr
+ * @param {string} oldKey
+ * @param {string} arg
+ * @returns {$CancellablePromise<$models.AddShortcutResult>}
+ */
+export function UpdateShortcut(oldAddr, oldKey, arg) {
+    return $Call.ByID(3045938622, oldAddr, oldKey, arg).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
+}
+
 // Private type creation functions
-const $$createType0 = $models.UpdateInfo.createFrom;
-const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $models.ConnectionLog.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $models.GuiSettings.createFrom;
-const $$createType5 = $models.ShortClient.createFrom;
-const $$createType6 = $Create.Array($$createType5);
+const $$createType0 = $models.AddShortcutResult.createFrom;
+const $$createType1 = $models.UpdateInfo.createFrom;
+const $$createType2 = $Create.Nullable($$createType1);
+const $$createType3 = $models.ConnectionLog.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = $models.GuiSettings.createFrom;
+const $$createType6 = $models.ShortClient.createFrom;
+const $$createType7 = $Create.Array($$createType6);

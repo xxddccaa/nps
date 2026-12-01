@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -182,53 +181,102 @@ func (a *App) GetAppVersion() string {
 	return version.VERSION
 }
 
-// addShortcut checks for a duplicate and inserts inside one critical section; the client id is
+// insertShortcut checks for a duplicate and inserts inside one critical section; the client id is
 // addr|key, so two entries with the same pair would share one running client.
-func addShortcut(sc ShortClient) error {
-	return updatePersistentStore(func(store *PersistentStore) error {
+func insertShortcut(sc ShortClient) (warning string, err error) {
+	err = updatePersistentStore(func(store *PersistentStore) error {
 		for _, existing := range store.Shortcuts {
 			if existing.Addr == sc.Addr && existing.Key == sc.Key {
 				return errDuplicateShortcut
 			}
 		}
+		warning = sameKeyWarning(store.Shortcuts, sc, -1)
 		store.Shortcuts = append(store.Shortcuts, sc)
 		return nil
 	})
+	return warning, err
 }
 
-func (a *App) AddShortcut(arg string) error {
-	// accept a JSON string from frontend
-	var sc ShortClient
-	if err := json.Unmarshal([]byte(arg), &sc); err != nil {
-		return err
-	}
-	return addShortcut(sc)
+func addShortcut(sc ShortClient) error {
+	_, err := insertShortcut(sc)
+	return err
 }
 
-func (a *App) AddShortcutFromBase64(s string) error {
-	if s == "" {
-		return errors.New("无效的启动命令")
+// AddShortcut 添加手工填写的客户端（参数为 ShortClient 的 JSON），校验与查重都在后端完成
+func (a *App) AddShortcut(arg string) (AddShortcutResult, error) {
+	var input ShortClient
+	if err := json.Unmarshal([]byte(arg), &input); err != nil {
+		return AddShortcutResult{}, errors.New("客户端信息格式错误")
 	}
-	b, err := base64.StdEncoding.DecodeString(s)
+	sc, err := normalizeShortcut(input)
 	if err != nil {
-		return err
+		return AddShortcutResult{}, err
 	}
-	payload := string(b)
-	if !strings.HasPrefix(payload, "nps:") {
-		return errors.New("无效的启动命令")
+	warning, err := insertShortcut(sc)
+	if err != nil {
+		return AddShortcutResult{}, err
 	}
-	payload = payload[len("nps:"):]
-	parts := strings.Split(payload, "|")
-	if len(parts) != 4 {
-		return errors.New("无效的启动命令")
-	}
-	tls := false
-	if parts[3] == "true" {
-		tls = true
-	}
-	sc := ShortClient{Name: parts[0], Addr: parts[1], Key: parts[2], TLS: tls}
+	return AddShortcutResult{Shortcut: sc, Warning: warning}, nil
+}
 
-	return addShortcut(sc)
+// AddShortcutFromBase64 添加快捷启动命令对应的客户端，兼容原文 nps:、标准/URL 安全、有无填充的 Base64
+func (a *App) AddShortcutFromBase64(s string) (AddShortcutResult, error) {
+	sc, err := parseQuickCommand(s)
+	if err != nil {
+		return AddShortcutResult{}, err
+	}
+	warning, err := insertShortcut(sc)
+	if err != nil {
+		return AddShortcutResult{}, err
+	}
+	return AddShortcutResult{Shortcut: sc, Warning: warning}, nil
+}
+
+// UpdateShortcut 编辑已有客户端，oldAddr/oldKey 定位原条目；地址、密钥或 TLS 变化时重启正在运行的客户端
+func (a *App) UpdateShortcut(oldAddr, oldKey, arg string) (AddShortcutResult, error) {
+	var input ShortClient
+	if err := json.Unmarshal([]byte(arg), &input); err != nil {
+		return AddShortcutResult{}, errors.New("客户端信息格式错误")
+	}
+	next, err := normalizeShortcut(input)
+	if err != nil {
+		return AddShortcutResult{}, err
+	}
+	oldID := oldAddr + "|" + oldKey
+	var previous ShortClient
+	var warning string
+	err = updatePersistentStore(func(store *PersistentStore) error {
+		index := -1
+		for i, existing := range store.Shortcuts {
+			if existing.Addr == oldAddr && existing.Key == oldKey {
+				index = i
+			} else if existing.Addr == next.Addr && existing.Key == next.Key {
+				return errDuplicateShortcut
+			}
+		}
+		if index < 0 {
+			return errors.New("要编辑的客户端不存在，可能已被删除")
+		}
+		previous = store.Shortcuts[index]
+		warning = sameKeyWarning(store.Shortcuts, next, index)
+		store.Shortcuts[index] = next
+		if oldID != clientID(next) {
+			if state, ok := store.ClientStates[oldID]; ok {
+				delete(store.ClientStates, oldID)
+				store.ClientStates[clientID(next)] = state
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return AddShortcutResult{}, err
+	}
+	if oldID != clientID(next) || previous.TLS != next.TLS {
+		if stopClientRun(oldID) {
+			startClientRun(clientID(next), next.Addr, next.Key, next.TLS)
+		}
+	}
+	return AddShortcutResult{Shortcut: next, Warning: warning}, nil
 }
 
 // TakeStoreNotice 返回一次性的存储恢复提示（配置文件损坏并已备份时非空）

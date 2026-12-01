@@ -101,7 +101,7 @@
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
-            连接
+            添加并连接
           </button>
           <button class="btn btn-outline" @click="showManualAddDialog">手工添加</button>
         </div>
@@ -114,7 +114,7 @@
               <line x1="12" y1="22" x2="12" y2="12"></line>
             </svg>
             <p class="empty-title">暂无客户端</p>
-            <p class="empty-desc">粘贴 Base64 格式的快捷命令并点击连接即可添加</p>
+            <p class="empty-desc">粘贴快捷命令并点击“添加并连接”，或使用“手工添加”</p>
           </div>
 
           <div v-for="(client, index) in clients" :key="index" class="card client-card">
@@ -126,6 +126,12 @@
                   {{ getStatusLabel(client.status) }}
                 </span>
               </div>
+              <button class="btn btn-ghost btn-icon" title="编辑" @click="showEditDialog(client)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+                </svg>
+              </button>
               <button class="btn btn-ghost btn-icon" title="删除" @click="removeClient(client)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -310,7 +316,7 @@
       <div v-if="showManualDialog" class="modal-overlay" @click.self="closeManualAddDialog">
         <div class="modal-dialog">
           <div class="modal-header">
-            <h3 class="modal-title">手工添加客户端</h3>
+            <h3 class="modal-title">{{ editingTarget ? '编辑客户端' : '手工添加客户端' }}</h3>
             <button class="btn btn-ghost btn-icon" @click="closeManualAddDialog">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -320,7 +326,7 @@
           </div>
           <div class="modal-body">
             <div class="form-group">
-              <label class="form-label">名称</label>
+              <label class="form-label">名称 <span class="required">*</span></label>
               <input v-model="manualForm.name" type="text" class="input" placeholder="例如: test" />
             </div>
             <div class="form-group">
@@ -343,7 +349,7 @@
           </div>
           <div class="modal-footer">
             <button class="btn btn-outline" @click="closeManualAddDialog">取消</button>
-            <button class="btn btn-default" @click="submitManualAdd">确定</button>
+            <button class="btn btn-default" @click="submitManualAdd">{{ editingTarget ? '保存' : '添加' }}</button>
           </div>
         </div>
       </div>
@@ -422,6 +428,8 @@ export default {
       tls: false
     })
     const manualFormError = ref('')
+    // addr/key of the entry being edited; null while the dialog adds a new one
+    const editingTarget = ref(null)
 
     // Theme
     const isDarkTheme = ref(true)
@@ -612,6 +620,7 @@ export default {
     let GetShortcuts = AppAPI.GetShortcuts
     let TakeStoreNotice = AppAPI.TakeStoreNotice
     let AddShortcut = AppAPI.AddShortcut
+    let UpdateShortcut = AppAPI.UpdateShortcut
     let AddShortcutFromBase64 = AppAPI.AddShortcutFromBase64
     let RemoveShortcut = AppAPI.RemoveShortcut
     let ToggleClient = AppAPI.ToggleClient
@@ -639,11 +648,15 @@ export default {
       }
       AddShortcut = async (jsonStr) => {
         console.log('mock AddShortcut', jsonStr)
-        return
+        return { shortcut: JSON.parse(jsonStr), warning: '' }
+      }
+      UpdateShortcut = async (oldAddr, oldKey, jsonStr) => {
+        console.log('mock UpdateShortcut', oldAddr, oldKey, jsonStr)
+        return { shortcut: JSON.parse(jsonStr), warning: '' }
       }
       AddShortcutFromBase64 = async (b64) => {
         console.log('mock AddShortcutFromBase64', b64)
-        return
+        return { shortcut: { name: 'mock', addr: '127.0.0.1:8024', key: 'mock', tls: false }, warning: '' }
       }
       RemoveShortcut = async (name, addr, key) => {
         console.log('mock RemoveShortcut', name, addr, key)
@@ -770,16 +783,32 @@ export default {
         return
       }
 
+      let added
       try {
-        await AddShortcutFromBase64(input)
-
+        added = await AddShortcutFromBase64(input)
         commandInput.value = ''
-        await loadClients()
-        showMessage('连接已添加', 'success')
       } catch (error) {
         console.error('Add connection error:', error)
-        const errMsg = extractErrorMessage(error)
-        showMessage(`错误: ${errMsg}`, 'error')
+        showMessage(extractErrorMessage(error), 'error')
+        return
+      }
+
+      const shortcut = added && added.shortcut
+      try {
+        if (shortcut) {
+          await ToggleClient(shortcut.name, shortcut.addr, shortcut.key, shortcut.tls, true)
+        }
+      } catch (error) {
+        console.error('Start after add error:', error)
+        await loadClients()
+        showMessage(`已添加，但启动失败: ${extractErrorMessage(error)}`, 'error')
+        return
+      }
+      await loadClients()
+      if (added && added.warning) {
+        showMessage(`已添加并连接。注意：${added.warning}`, 'warning', 10000)
+      } else {
+        showMessage(shortcut ? '已添加并连接' : '连接已添加', 'success')
       }
     }
 
@@ -791,46 +820,55 @@ export default {
         tls: false
       }
       manualFormError.value = ''
+      editingTarget.value = null
+      showManualDialog.value = true
+    }
+
+    const showEditDialog = (client) => {
+      manualForm.value = {
+        name: client.name,
+        addr: client.addr,
+        key: client.key,
+        tls: !!client.tls
+      }
+      manualFormError.value = ''
+      editingTarget.value = { addr: client.addr, key: client.key }
       showManualDialog.value = true
     }
 
     const closeManualAddDialog = () => {
       showManualDialog.value = false
       manualFormError.value = ''
+      editingTarget.value = null
     }
 
     const submitManualAdd = async () => {
-      // 清除之前的错误
       manualFormError.value = ''
 
-      // 验证必填字段
       const { name, addr, key, tls } = manualForm.value
-
-      const validationError = validateManualShortcut(manualForm.value, clients.value)
+      const validationError = validateManualShortcut(manualForm.value, clients.value, editingTarget.value)
       if (validationError) {
         manualFormError.value = validationError
         return
       }
 
+      const shortClient = { name: name.trim(), addr: addr.trim(), key: key.trim(), tls: !!tls }
+      const editing = editingTarget.value
       try {
-        // 构造 ShortClient 对象
-        const shortClient = {
-          name: name.trim(),
-          addr: addr.trim(),
-          key: key.trim(),
-          tls: tls
-        }
-
-        // 调用 AddShortcut API，传递 JSON 字符串
-        await AddShortcut(JSON.stringify(shortClient))
+        const result = editing
+          ? await UpdateShortcut(editing.addr, editing.key, JSON.stringify(shortClient))
+          : await AddShortcut(JSON.stringify(shortClient))
 
         closeManualAddDialog()
         await loadClients()
-        showMessage('客户端已添加', 'success')
+        if (result && result.warning) {
+          showMessage(`${editing ? '已保存' : '客户端已添加'}。注意：${result.warning}`, 'warning', 10000)
+        } else {
+          showMessage(editing ? '已保存' : '客户端已添加', 'success')
+        }
       } catch (error) {
         console.error('Manual add error:', error)
-        const errMsg = extractErrorMessage(error)
-        manualFormError.value = `添加失败: ${errMsg}`
+        manualFormError.value = `${editing ? '保存' : '添加'}失败: ${extractErrorMessage(error)}`
       }
     }
 
@@ -1191,7 +1229,9 @@ export default {
       showManualDialog,
       manualForm,
       manualFormError,
+      editingTarget,
       showManualAddDialog,
+      showEditDialog,
       closeManualAddDialog,
       submitManualAdd,
       confirmState,
@@ -2112,6 +2152,10 @@ body {
 
 .toast-error .toast-dot {
   background: var(--destructive);
+}
+
+.toast-warning .toast-dot {
+  background: var(--warning);
 }
 
 .toast-info .toast-dot {

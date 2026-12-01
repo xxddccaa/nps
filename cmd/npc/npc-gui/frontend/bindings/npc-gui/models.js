@@ -7,6 +7,48 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * AddShortcutResult carries the stored entry and a non-fatal notice for the UI.
+ */
+export class AddShortcutResult {
+    /**
+     * Creates a new AddShortcutResult instance.
+     * @param {Partial<AddShortcutResult>} [$$source = {}] - The source object to create the AddShortcutResult.
+     */
+    constructor($$source = {}) {
+        if (!("shortcut" in $$source)) {
+            /**
+             * @member
+             * @type {ShortClient}
+             */
+            this["shortcut"] = (new ShortClient());
+        }
+        if (!("warning" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["warning"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AddShortcutResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {AddShortcutResult}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("shortcut" in $$parsedSource) {
+            $$parsedSource["shortcut"] = $$createField0_0($$parsedSource["shortcut"]);
+        }
+        return new AddShortcutResult(/** @type {Partial<AddShortcutResult>} */($$parsedSource));
+    }
+}
+
+/**
  * ConnectionLog 连接日志项
  */
 export class ConnectionLog {
@@ -260,3 +302,6 @@ export class UpdateInfo {
         return new UpdateInfo(/** @type {Partial<UpdateInfo>} */($$parsedSource));
     }
 }
+
+// Private type creation functions
+const $$createType0 = ShortClient.createFrom;

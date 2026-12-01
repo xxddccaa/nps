@@ -13,8 +13,9 @@ vi.mock('../bindings/npc-gui/index.js', () => ({
     GetAppVersion: vi.fn().mockResolvedValue('test-version'),
     SaveGuiSettings: vi.fn().mockResolvedValue(undefined),
     CheckForUpdate: vi.fn().mockResolvedValue({ updateAvailable: false }),
-    AddShortcutFromBase64: vi.fn().mockResolvedValue(undefined),
-    AddShortcut: vi.fn().mockResolvedValue(undefined),
+    AddShortcutFromBase64: vi.fn().mockResolvedValue({ shortcut: { name: 'added', addr: 'added:8024', key: 'added-key', tls: true }, warning: '' }),
+    AddShortcut: vi.fn().mockResolvedValue({ shortcut: { name: 'm', addr: 'm:1', key: 'k' }, warning: '' }),
+    UpdateShortcut: vi.fn().mockResolvedValue({ shortcut: { name: 'e', addr: 'e:1', key: 'k' }, warning: '' }),
     ToggleClient: vi.fn().mockResolvedValue(undefined)
   }
 }))
@@ -115,23 +116,127 @@ describe('App helper integration', () => {
     AppAPI.GetShortcuts.mockResolvedValue([{ name: 'test', addr: 'server', key: 'secret', status: 'stopped', tls: false }])
   })
 
-  it('forwards trimmed commands using the existing length-only screening', async () => {
+  it('adds and connects a quick command, forwarding the trimmed text to the backend', async () => {
     wrapper = mount(App)
     await flushPromises()
-    wrapper.vm.commandInput = '  not base64!  '
+    wrapper.vm.commandInput = '  nps:n|server:8024|k|true  '
     await wrapper.vm.addConnection()
-    expect(AppAPI.AddShortcutFromBase64).toHaveBeenCalledWith('not base64!')
+    expect(AppAPI.AddShortcutFromBase64).toHaveBeenCalledWith('nps:n|server:8024|k|true')
+    expect(AppAPI.ToggleClient).toHaveBeenCalledWith('added', 'added:8024', 'added-key', true, true)
     expect(wrapper.vm.commandInput).toBe('')
-    expect(wrapper.vm.message.text).toBe('连接已添加')
+    expect(wrapper.vm.message).toEqual({ text: '已添加并连接', type: 'success' })
   })
 
-  it('rejects delimiter commands before calling the backend', async () => {
+  it('shows the backend error in Chinese and keeps the input when the command is rejected', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    AppAPI.AddShortcutFromBase64.mockRejectedValueOnce(new Error('快捷启动命令不是有效的 Base64'))
     wrapper = mount(App)
     await flushPromises()
-    wrapper.vm.commandInput = 'server:8024|secret'
+    wrapper.vm.commandInput = 'garbage'
+    await wrapper.vm.addConnection()
+    expect(wrapper.vm.message).toEqual({ text: '快捷启动命令不是有效的 Base64', type: 'error' })
+    expect(wrapper.vm.commandInput).toBe('garbage')
+    expect(AppAPI.ToggleClient).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
+  })
+
+  it('does not call the backend for an empty command', async () => {
+    wrapper = mount(App)
+    await flushPromises()
+    wrapper.vm.commandInput = '   '
     await wrapper.vm.addConnection()
     expect(AppAPI.AddShortcutFromBase64).not.toHaveBeenCalled()
-    expect(wrapper.vm.message.text).toBe('快捷启动命令格式错误')
+    expect(wrapper.vm.message.text).toBe('请输入快捷启动命令')
+  })
+
+  it('warns when the key is already used with another address, but still adds and connects', async () => {
+    AppAPI.AddShortcutFromBase64.mockResolvedValueOnce({
+      shortcut: { name: 'b', addr: 'b:1', key: 'shared', tls: false },
+      warning: '该密钥已被客户端“a”(a:1)使用'
+    })
+    wrapper = mount(App)
+    await flushPromises()
+    wrapper.vm.commandInput = 'nps:b|b:1|shared|false'
+    await wrapper.vm.addConnection()
+    expect(AppAPI.ToggleClient).toHaveBeenCalledWith('b', 'b:1', 'shared', false, true)
+    expect(wrapper.vm.message.type).toBe('warning')
+    expect(wrapper.vm.message.text).toContain('该密钥已被客户端“a”(a:1)使用')
+  })
+
+  it('reports an added but not started client when connecting fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    AppAPI.ToggleClient.mockRejectedValueOnce(new Error('boom'))
+    wrapper = mount(App)
+    await flushPromises()
+    wrapper.vm.commandInput = 'nps:n|server:8024|k|false'
+    await wrapper.vm.addConnection()
+    expect(wrapper.vm.message).toEqual({ text: '已添加，但启动失败: boom', type: 'error' })
+    errorSpy.mockRestore()
+  })
+
+  describe('manual add and edit dialog', () => {
+    const fill = (vm, form) => { vm.manualForm = { name: '', addr: '', key: '', tls: false, ...form } }
+
+    it('validates in the dialog without calling the backend', async () => {
+      AppAPI.GetShortcuts.mockResolvedValueOnce([{ name: 'test', addr: 'server:8024', key: 'secret', status: 'stopped', tls: false }])
+      wrapper = mount(App)
+      await flushPromises()
+      wrapper.vm.showManualAddDialog()
+      for (const [form, error] of [
+        [{ name: ' ', addr: 'h:1', key: 'k' }, '请填写名称'],
+        [{ name: 'n', addr: 'h', key: 'k' }, '连接地址缺少端口，格式为 主机:端口'],
+        [{ name: 'n', addr: 'h:99999', key: 'k' }, '端口必须是 1 到 65535 之间的数字'],
+        [{ name: 'n', addr: 'h:1', key: ' ' }, '请填写密钥'],
+        [{ name: 'n', addr: 'server:8024', key: 'secret' }, '该客户端已存在，不能重复添加']
+      ]) {
+        fill(wrapper.vm, form)
+        await wrapper.vm.submitManualAdd()
+        expect(wrapper.vm.manualFormError).toBe(error)
+      }
+      expect(AppAPI.AddShortcut).not.toHaveBeenCalled()
+    })
+
+    it('adds a trimmed entry', async () => {
+      wrapper = mount(App)
+      await flushPromises()
+      wrapper.vm.showManualAddDialog()
+      fill(wrapper.vm, { name: ' n ', addr: ' h:1 ', key: ' k ', tls: true })
+      await wrapper.vm.submitManualAdd()
+      expect(AppAPI.AddShortcut).toHaveBeenCalledWith(JSON.stringify({ name: 'n', addr: 'h:1', key: 'k', tls: true }))
+      expect(wrapper.vm.showManualDialog).toBe(false)
+      expect(wrapper.vm.message).toEqual({ text: '客户端已添加', type: 'success' })
+    })
+
+    it('keeps the dialog open and shows the backend reason when adding fails', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      AppAPI.AddShortcut.mockRejectedValueOnce(new Error('该客户端已被添加'))
+      wrapper = mount(App)
+      await flushPromises()
+      wrapper.vm.showManualAddDialog()
+      fill(wrapper.vm, { name: 'n', addr: 'h:1', key: 'k' })
+      await wrapper.vm.submitManualAdd()
+      expect(wrapper.vm.showManualDialog).toBe(true)
+      expect(wrapper.vm.manualFormError).toBe('添加失败: 该客户端已被添加')
+      errorSpy.mockRestore()
+    })
+
+    it('edits an existing client in place through UpdateShortcut', async () => {
+      wrapper = mount(App)
+      await flushPromises()
+      wrapper.vm.showEditDialog({ name: 'test', addr: 'server', key: 'secret', tls: false })
+      expect(wrapper.vm.manualForm).toEqual({ name: 'test', addr: 'server', key: 'secret', tls: false })
+      expect(wrapper.vm.editingTarget).toEqual({ addr: 'server', key: 'secret' })
+      // Wrong host:port is rejected before the call, and the entry may keep its own identity.
+      fill(wrapper.vm, { name: 'renamed', addr: 'server', key: 'secret' })
+      await wrapper.vm.submitManualAdd()
+      expect(wrapper.vm.manualFormError).toBe('连接地址缺少端口，格式为 主机:端口')
+      fill(wrapper.vm, { name: 'renamed', addr: 'server:8024', key: 'secret', tls: true })
+      await wrapper.vm.submitManualAdd()
+      expect(AppAPI.UpdateShortcut).toHaveBeenCalledWith('server', 'secret', JSON.stringify({ name: 'renamed', addr: 'server:8024', key: 'secret', tls: true }))
+      expect(AppAPI.AddShortcut).not.toHaveBeenCalled()
+      expect(wrapper.vm.editingTarget).toBeNull()
+      expect(wrapper.vm.message).toEqual({ text: '已保存', type: 'success' })
+    })
   })
 
   describe('client polling', () => {
