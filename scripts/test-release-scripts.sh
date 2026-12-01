@@ -505,6 +505,73 @@ test_publish_does_not_hide_a_failed_tag_push() {
   if calls | grep -q 'release create'; then die "a release was created although the tag push failed"; fi
 }
 
+# --- ci-matrix.sh --------------------------------------------------------------
+
+# matrix_targets <kind>: every target named in the JSON matrix, one per line, in order.
+matrix_targets() {
+  bash repo/scripts/ci-matrix.sh "$1" | python3 -I -c '
+import json, sys
+for entry in json.load(sys.stdin)["include"]:
+    print("\n".join(entry["targets"].split()))'
+}
+
+test_matrix_groups_cover_every_target_exactly_once() {
+  make_repo repo
+  cp "$root/scripts/ci-matrix.sh" repo/scripts/
+  # sort -u would hide a target built twice, so compare the sorted lists as they are.
+  got=$({ matrix_targets cli; matrix_targets gui; } | sort)
+  want=$(bash repo/build.assets.sh --list | sort)
+  [[ $got == "$want" ]] || die "matrix and --list differ.
+matrix: $(tr '\n' ' ' <<< "$got")
+list:   $(tr '\n' ' ' <<< "$want")"
+}
+
+test_matrix_keeps_gui_and_cli_apart() {
+  make_repo repo
+  cp "$root/scripts/ci-matrix.sh" repo/scripts/
+  if matrix_targets cli | grep -q '^gui_'; then die "a GUI target is in the CLI matrix"; fi
+  if matrix_targets gui | grep -qv '^gui_'; then die "a CLI target is in the GUI matrix"; fi
+}
+
+test_matrix_groups_are_small_enough_to_retry_cheaply() {
+  make_repo repo
+  cp "$root/scripts/ci-matrix.sh" repo/scripts/
+  largest=$(bash repo/scripts/ci-matrix.sh cli | python3 -I -c '
+import json, sys
+print(max(len(e["targets"].split()) for e in json.load(sys.stdin)["include"]))')
+  [[ $largest -le 5 ]] || die "a CLI group builds $largest targets; a retry would redo too much"
+}
+
+test_matrix_names_are_unique_and_artifact_safe() {
+  make_repo repo
+  cp "$root/scripts/ci-matrix.sh" repo/scripts/
+  names=$({ bash repo/scripts/ci-matrix.sh cli; bash repo/scripts/ci-matrix.sh gui; } | python3 -I -c '
+import json, sys
+text = sys.stdin.read().replace("}{", "}\n{")
+for line in text.splitlines():
+    for entry in json.loads(line)["include"]:
+        print(entry["name"])')
+  [[ -n $names ]] || die "no group names"
+  [[ $(sort <<< "$names" | uniq -d | wc -l | tr -d ' ') -eq 0 ]] || die "duplicate group names: $names"
+  if grep -qE '[^a-z0-9-]' <<< "$names"; then die "group names must be lowercase artifact-safe words: $names"; fi
+}
+
+test_matrix_is_one_line_of_json_for_github_outputs() {
+  make_repo repo
+  cp "$root/scripts/ci-matrix.sh" repo/scripts/
+  run bash repo/scripts/ci-matrix.sh cli
+  assert_ok
+  [[ $(printf '%s\n' "$output" | wc -l | tr -d ' ') -eq 1 ]] || die "GITHUB_OUTPUT needs a single line: $output"
+}
+
+test_matrix_rejects_an_unknown_kind() {
+  make_repo repo
+  cp "$root/scripts/ci-matrix.sh" repo/scripts/
+  run bash repo/scripts/ci-matrix.sh nonsense
+  assert_fails
+  assert_contains "usage"
+}
+
 # --- runner ------------------------------------------------------------------
 
 tests=$(declare -F | awk '{print $3}' | grep '^test_' || true)
