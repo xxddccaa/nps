@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"ehang.io/nps/lib/version"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -40,11 +39,6 @@ type ConnectionLog struct {
 	Type      string `json:"type"` // "info", "error", "warning", "success"
 	ClientId  string `json:"clientId"`
 }
-
-var (
-	shortcuts   []ShortClient
-	shortcutsMu sync.Mutex
-)
 
 func NewApp(app *application.App, window *application.WebviewWindow) *App {
 	return &App{app: app, window: window}
@@ -92,23 +86,21 @@ func (a *App) ServiceShutdown() error {
 	return nil
 }
 
-func getLogsPath() string {
-	// 尝试从配置中读取用户设置的日志目录
-	store, err := loadPersistentStore()
-	if err == nil && store.Settings.LogDir != "" {
-		// 确保目录存在
-		_ = os.MkdirAll(store.Settings.LogDir, 0o755)
-		return store.Settings.LogDir
-	}
-
-	// 如果没有配置或读取失败，使用默认路径
+func defaultLogDir() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		dir = "."
 	}
-	cfgDir := filepath.Join(dir, "npc")
-	_ = os.MkdirAll(cfgDir, 0o755)
-	logsDir := filepath.Join(cfgDir, "logs")
+	return filepath.Join(dir, "npc", "logs")
+}
+
+func getLogsPath() string {
+	// 尝试从配置中读取用户设置的日志目录
+	if store, err := loadPersistentStore(); err == nil && store.Settings.LogDir != "" {
+		_ = os.MkdirAll(store.Settings.LogDir, 0o755)
+		return store.Settings.LogDir
+	}
+	logsDir := defaultLogDir()
 	_ = os.MkdirAll(logsDir, 0o755)
 	return logsDir
 }
@@ -126,112 +118,6 @@ func getClientLogFilePath(vkey string) string {
 	vkey = strings.ReplaceAll(vkey, "\\", "-")
 	vkey = strings.ReplaceAll(vkey, "/", "-")
 	return filepath.Join(logsDir, fmt.Sprintf("npc-client-%s.log", vkey))
-}
-
-// 持久化文件结构（向后兼容旧的仅数组格式）
-type GuiSettings struct {
-	StartupEnabled      bool   `json:"startupEnabled"`
-	RememberClientState bool   `json:"rememberClientState"`
-	LogDir              string `json:"logDir"`
-	ThemeMode           string `json:"themeMode"` // "auto", "light", "dark"
-}
-
-type PersistentStore struct {
-	Shortcuts    []ShortClient     `json:"shortcuts"`
-	Settings     GuiSettings       `json:"settings,omitempty"`
-	ClientStates map[string]string `json:"clientStates,omitempty"`
-}
-
-func getStoragePath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = "."
-	}
-	cfgDir := filepath.Join(dir, "npc")
-	_ = os.MkdirAll(cfgDir, 0o755)
-	return filepath.Join(cfgDir, "npc_data.json")
-}
-
-// 读取持久化 store，向后兼容：如果是数组则解析为 shortcuts
-func loadPersistentStore() (PersistentStore, error) {
-	p := getStoragePath()
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return PersistentStore{}, err
-	}
-
-	// 尝试解析为对象结构
-	var store PersistentStore
-	if err := json.Unmarshal(b, &store); err == nil {
-		// 如果文件是对象但没有 shortcuts 字段，ensure empty slice
-		if store.Shortcuts == nil {
-			store.Shortcuts = []ShortClient{}
-		}
-		return store, nil
-	}
-
-	// 兼容旧格式：直接是 ShortClient 数组
-	var arr []ShortClient
-	if err := json.Unmarshal(b, &arr); err == nil {
-		return PersistentStore{Shortcuts: arr}, nil
-	}
-
-	return PersistentStore{}, errors.New("invalid storage format")
-}
-
-// 保存整个 store，保持 settings 与 clientStates
-func savePersistentStoreLocked(store PersistentStore) {
-	p := getStoragePath()
-	if data, err := json.MarshalIndent(store, "", "  "); err == nil {
-		_ = os.WriteFile(p, data, 0o644)
-	}
-}
-
-func loadShortcuts() {
-	shortcutsMu.Lock()
-	defer shortcutsMu.Unlock()
-	p := getStoragePath()
-	b, err := os.ReadFile(p)
-	if err != nil {
-		shortcuts = []ShortClient{}
-		return
-	}
-
-	// 先尝试解析为对象格式
-	var store PersistentStore
-	if err := json.Unmarshal(b, &store); err == nil {
-		shortcuts = store.Shortcuts
-		if shortcuts == nil {
-			shortcuts = []ShortClient{}
-		}
-		return
-	}
-
-	// 兼容旧格式：直接是 ShortClient 数组
-	var s []ShortClient
-	if err := json.Unmarshal(b, &s); err != nil {
-		shortcuts = []ShortClient{}
-		return
-	}
-	shortcuts = s
-}
-
-func saveShortcuts() {
-	shortcutsMu.Lock()
-	defer shortcutsMu.Unlock()
-	saveShortcutsLocked()
-}
-
-func saveShortcutsLocked() {
-	p := getStoragePath()
-
-	var store PersistentStore
-	// 尝试读取已有 store 以保留 settings/clientStates
-	if b, err := os.ReadFile(p); err == nil {
-		_ = json.Unmarshal(b, &store) // ignore errors, we'll overwrite shortcuts
-	}
-	store.Shortcuts = shortcuts
-	savePersistentStoreLocked(store)
 }
 
 // 以下为对 settings 与 clientStates 的访问方法（供前端调用）
@@ -264,19 +150,21 @@ func (a *App) GetGuiSettings() (GuiSettings, error) {
 }
 
 func (a *App) SaveGuiSettings(s GuiSettings) error {
-	shortcutsMu.Lock()
-	defer shortcutsMu.Unlock()
-	store, _ := loadPersistentStore()
-
-	// 保存之前检查开机启动设置是否有变化
-	oldStartupEnabled := store.Settings.StartupEnabled
-
-	store.Settings = s
-	// 如果 LogDir 为空，填充默认
-	if store.Settings.LogDir == "" {
-		store.Settings.LogDir = getLogsPath()
-	}
-	savePersistentStoreLocked(store)
+	var oldStartupEnabled bool
+	_ = updatePersistentStore(func(store *PersistentStore) error {
+		// 保存之前检查开机启动设置是否有变化
+		oldStartupEnabled = store.Settings.StartupEnabled
+		previousLogDir := store.Settings.LogDir
+		store.Settings = s
+		// 如果 LogDir 为空，沿用旧值或默认目录
+		if store.Settings.LogDir == "" {
+			store.Settings.LogDir = previousLogDir
+		}
+		if store.Settings.LogDir == "" {
+			store.Settings.LogDir = defaultLogDir()
+		}
+		return nil
+	})
 
 	// 如果开机启动设置发生变化，应用到系统
 	if oldStartupEnabled != s.StartupEnabled {
@@ -310,23 +198,16 @@ func (a *App) GetClientStates() (map[string]string, error) {
 }
 
 func (a *App) SaveClientStates(m map[string]string) error {
-	shortcutsMu.Lock()
-	defer shortcutsMu.Unlock()
-	store, _ := loadPersistentStore()
-	store.ClientStates = m
-	savePersistentStoreLocked(store)
+	_ = updatePersistentStore(func(store *PersistentStore) error {
+		store.ClientStates = m
+		return nil
+	})
 	return nil
 }
 
 // GetDefaultLogDir 获取默认日志目录路径
 func (a *App) GetDefaultLogDir() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = "."
-	}
-	cfgDir := filepath.Join(dir, "npc")
-	logsDir := filepath.Join(cfgDir, "logs")
-	return logsDir
+	return defaultLogDir()
 }
 
 // SelectDirectory 打开目录选择对话框
@@ -366,21 +247,10 @@ func (a *App) GetAppVersion() string {
 }
 
 func addShortcut(sc ShortClient) {
-	shortcutsMu.Lock()
-	shortcuts = append(shortcuts, sc)
-	shortcutsMu.Unlock()
-	saveShortcuts()
-}
-
-func findShortcutIndex(name, addr, key string) int {
-	shortcutsMu.Lock()
-	defer shortcutsMu.Unlock()
-	for i, it := range shortcuts {
-		if it.Name == name && it.Addr == addr && it.Key == key {
-			return i
-		}
-	}
-	return -1
+	_ = updatePersistentStore(func(store *PersistentStore) error {
+		store.Shortcuts = append(store.Shortcuts, sc)
+		return nil
+	})
 }
 
 func (a *App) AddShortcut(arg string) error {
@@ -417,25 +287,24 @@ func (a *App) AddShortcutFromBase64(s string) error {
 	sc := ShortClient{Name: parts[0], Addr: parts[1], Key: parts[2], TLS: tls}
 
 	// Check if shortcut already exists
-	shortcutsMu.Lock()
-	for _, existing := range shortcuts {
-		if existing.Addr == sc.Addr && existing.Key == sc.Key {
-			shortcutsMu.Unlock()
-			return errors.New("该客户端已被添加")
+	if store, err := loadPersistentStore(); err == nil {
+		for _, existing := range store.Shortcuts {
+			if existing.Addr == sc.Addr && existing.Key == sc.Key {
+				return errors.New("该客户端已被添加")
+			}
 		}
 	}
-	shortcutsMu.Unlock()
 
 	addShortcut(sc)
 	return nil
 }
 
 func (a *App) GetShortcuts() ([]ShortClient, error) {
-	loadShortcuts()
-	shortcutsMu.Lock()
-	res := make([]ShortClient, len(shortcuts))
-	copy(res, shortcuts)
-	shortcutsMu.Unlock()
+	store, err := loadPersistentStore()
+	if err != nil {
+		return nil, err
+	}
+	res := store.Shortcuts
 
 	for i := range res {
 		res[i].Running = false
@@ -451,23 +320,15 @@ func (a *App) GetShortcuts() ([]ShortClient, error) {
 
 func (a *App) RemoveShortcut(name, addr, key string) error {
 	stopClientRun(addr + "|" + key)
-
-	// remove from slice
-	shortcutsMu.Lock()
-	defer shortcutsMu.Unlock()
-	idx := -1
-	for i, it := range shortcuts {
-		if it.Name == name && it.Addr == addr && it.Key == key {
-			idx = i
-			break
+	return updatePersistentStore(func(store *PersistentStore) error {
+		for i, it := range store.Shortcuts {
+			if it.Name == name && it.Addr == addr && it.Key == key {
+				store.Shortcuts = append(store.Shortcuts[:i], store.Shortcuts[i+1:]...)
+				break
+			}
 		}
-	}
-	if idx == -1 {
 		return nil
-	}
-	shortcuts = append(shortcuts[:idx], shortcuts[idx+1:]...)
-	saveShortcutsLocked()
-	return nil
+	})
 }
 
 func (a *App) ToggleClient(name, addr, key string, tls bool, runningState bool) error {
