@@ -255,11 +255,31 @@ func (s *BaseController) getEscapeString(key string) string {
 // 去掉没有err返回值的int
 func (s *BaseController) GetIntNoErr(key string, def ...int) int {
 	strv := s.Ctx.Input.Query(key)
-	if len(strv) == 0 && len(def) > 0 {
-		return def[0]
+	if len(strv) == 0 {
+		if len(def) > 0 {
+			return def[0]
+		}
+		return 0
 	}
-	val, _ := strconv.Atoi(strv)
+	val, err := strconv.Atoi(strv)
+	if err != nil || !validNumericParameter(key, val) {
+		s.Ctx.Output.SetStatus(http.StatusBadRequest)
+		s.AjaxErr("Invalid numeric parameter: " + key)
+	}
 	return val
+}
+
+func validNumericParameter(key string, value int) bool {
+	switch key {
+	case "rate_limit":
+		return value >= 0 && value <= int(^uint(0)>>1)/1024
+	case "flow_limit":
+		return value >= 0 && int64(value) <= int64(^uint64(0)>>1)/(1024*1024)
+	case "quota", "max_conn", "max_tunnel", "port", "offset", "limit", "flow_inlet", "flow_export":
+		return value >= 0
+	default:
+		return true
+	}
 }
 
 // 获取去掉错误的bool值
