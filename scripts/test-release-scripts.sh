@@ -80,6 +80,182 @@ test_build_rejects_unknown_target_before_building() {
   [[ ! -e repo/dist ]] || die "dist/ was created before the target list was validated"
 }
 
+# --- assemble-release.sh -----------------------------------------------------
+
+head_commit() { git -C "$1" rev-parse HEAD; }
+
+# make_group <artifacts> <name> <commit> <targets...>: what one build job uploads, including
+# the partial SHA256SUMS and BUILDINFO.txt that build.assets.sh writes for its selection.
+make_group() {
+  local artifacts=$1 name=$2 commit=$3
+  shift 3
+  local dir="$artifacts/$name" target gui=false selection
+  mkdir -p "$dir"
+  for target in "$@"; do
+    if [[ $target == gui_* ]]; then
+      gui=true
+      printf 'zip %s' "$target" > "$dir/npc-gui-$(sed 's/_/-/' <<< "${target#gui_}").zip"
+    else
+      printf 'client %s' "$target" > "$dir/${target}_client.tar.gz"
+      printf 'server %s' "$target" > "$dir/${target}_server.tar.gz"
+    fi
+  done
+  selection=$(IFS=,; printf '%s' "$*")
+  {
+    printf 'version=v%s\ncommit=%s\ncompiler=go version go1.24.9 linux/amd64\ncgo=0\nselection=%s\n' "$version" "$commit" "$selection"
+    if [[ $gui == true ]]; then
+      printf 'gui_compiler=go version go1.25.6 linux/amd64\ngui_cgo=0\ngui_wails=v3.0.0-beta.12\ngui_node=v22.1.0\ngui_yarn=1.22.22\n'
+    fi
+  } > "$dir/BUILDINFO.txt"
+  (cd "$dir" && sha256sum -- $(ls | grep -v '^SHA256SUMS$') > SHA256SUMS)
+}
+
+# all_groups <repo> <artifacts>: every target built, split the way the CI matrix splits them.
+all_groups() {
+  local repo=$1 artifacts=$2 commit target
+  local cli_a=() cli_b=() gui=() n=0
+  commit=$(head_commit "$repo")
+  while IFS= read -r target; do
+    if [[ $target == gui_* ]]; then
+      gui+=("$target")
+    elif (( n++ < 5 )); then
+      cli_a+=("$target")
+    else
+      cli_b+=("$target")
+    fi
+  done < <(bash "$repo/build.assets.sh" --list)
+  make_group "$artifacts" cli-one "$commit" "${cli_a[@]}"
+  make_group "$artifacts" cli-two "$commit" "${cli_b[@]}"
+  make_group "$artifacts" gui "$commit" "${gui[@]}"
+}
+
+# retag_group <artifacts> <name>: refresh a group's checksums after a test edited its files, so
+# the failure under test is the only one the script can see.
+resum_group() {
+  (cd "$1/$2" && sha256sum -- $(ls | grep -v '^SHA256SUMS$') > SHA256SUMS)
+}
+
+test_assemble_merges_groups_into_one_release() {
+  make_repo repo
+  all_groups repo artifacts
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_ok
+  grep -qx "version=v$version" repo/dist/BUILDINFO.txt || die "version line missing"
+  grep -qx "commit=$(head_commit repo)" repo/dist/BUILDINFO.txt || die "commit line missing"
+  grep -qx "selection=all" repo/dist/BUILDINFO.txt || die "verify-assets.sh needs selection=all"
+  grep -qx "gui_wails=v3.0.0-beta.12" repo/dist/BUILDINFO.txt || die "gui_wails line missing"
+  grep -qx "gui_cgo=0" repo/dist/BUILDINFO.txt || die "gui_cgo line missing"
+  (cd repo/dist && sha256sum -c SHA256SUMS >/dev/null) || die "SHA256SUMS does not match the archives"
+  grep -q "npc-gui-windows-amd64.zip" repo/dist/SHA256SUMS || die "GUI zip missing from SHA256SUMS"
+  grep -q "BUILDINFO.txt" repo/dist/SHA256SUMS || die "BUILDINFO.txt missing from SHA256SUMS"
+  [[ $(ls repo/dist/*_client.tar.gz | wc -l) -eq 17 ]] || die "expected 17 client archives"
+  [[ $(ls repo/dist/*_server.tar.gz | wc -l) -eq 17 ]] || die "expected 17 server archives"
+  [[ $(ls repo/dist/npc-gui-*.zip | wc -l) -eq 2 ]] || die "expected 2 GUI archives"
+  [[ $(ls repo/dist | wc -l) -eq 38 ]] || die "expected exactly 38 files in dist/"
+}
+
+test_assemble_reports_a_group_that_never_arrived() {
+  make_repo repo
+  all_groups repo artifacts
+  rm -rf artifacts/gui
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "gui_windows_amd64"
+  assert_contains "not built"
+}
+
+test_assemble_rejects_artifacts_from_another_commit() {
+  make_repo repo
+  all_groups repo artifacts
+  sed -i.bak "s/^commit=.*/commit=0000000000000000000000000000000000000000/" artifacts/cli-two/BUILDINFO.txt
+  resum_group artifacts cli-two
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "cli-two"
+  assert_contains "commit"
+}
+
+test_assemble_rejects_artifacts_from_another_version() {
+  make_repo repo
+  all_groups repo artifacts
+  sed -i.bak "s/^version=.*/version=v1.0.0/" artifacts/cli-one/BUILDINFO.txt
+  resum_group artifacts cli-one
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "cli-one"
+  assert_contains "version"
+}
+
+test_assemble_rejects_a_target_built_twice() {
+  make_repo repo
+  all_groups repo artifacts
+  make_group artifacts cli-extra "$(head_commit repo)" linux_amd64
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "linux_amd64"
+  assert_contains "more than one"
+}
+
+test_assemble_rejects_a_missing_archive() {
+  make_repo repo
+  all_groups repo artifacts
+  rm artifacts/cli-one/linux_amd64_server.tar.gz
+  resum_group artifacts cli-one
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "linux_amd64_server.tar.gz"
+}
+
+test_assemble_rejects_unexpected_files() {
+  make_repo repo
+  all_groups repo artifacts
+  printf x > artifacts/cli-one/stray.bin
+  resum_group artifacts cli-one
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "stray.bin"
+}
+
+test_assemble_rejects_mixed_compilers() {
+  make_repo repo
+  all_groups repo artifacts
+  sed -i.bak "s/go1.24.9/go1.23.0/" artifacts/cli-two/BUILDINFO.txt
+  resum_group artifacts cli-two
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "compiler"
+}
+
+test_assemble_detects_an_archive_corrupted_in_transit() {
+  make_repo repo
+  all_groups repo artifacts
+  printf corrupted > artifacts/cli-one/linux_amd64_client.tar.gz
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "cli-one"
+  assert_contains "checksum"
+}
+
+test_assemble_refuses_a_dist_that_already_has_files() {
+  make_repo repo
+  all_groups repo artifacts
+  mkdir repo/dist
+  printf old > repo/dist/linux_amd64_client.tar.gz
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  assert_contains "not empty"
+}
+
+test_assemble_leaves_dist_empty_when_a_check_fails() {
+  make_repo repo
+  all_groups repo artifacts
+  rm artifacts/cli-one/linux_amd64_server.tar.gz
+  resum_group artifacts cli-one
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails
+  [[ ! -e repo/dist ]] || [[ -z $(ls repo/dist) ]] || die "a failed assembly left partial files in dist/"
+}
+
 # --- runner ------------------------------------------------------------------
 
 tests=$(declare -F | awk '{print $3}' | grep '^test_' || true)
