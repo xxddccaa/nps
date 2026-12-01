@@ -53,8 +53,11 @@ func PKCS5Padding(ciphertext []byte, blockSize int) []byte {
 // Remove excess
 func PKCS5UnPadding(origData []byte) (error, []byte) {
 	length := len(origData)
+	if length == 0 {
+		return errors.New("len error"), nil
+	}
 	unpadding := int(origData[length-1])
-	if (length - unpadding) < 0 {
+	if unpadding == 0 || unpadding > aes.BlockSize || unpadding > length {
 		return errors.New("len error"), nil
 	}
 	return nil, origData[:(length - unpadding)]
