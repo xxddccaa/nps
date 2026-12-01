@@ -6,14 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/c4milo/unpackit"
 	"io"
 	"io/ioutil"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"strings"
 )
@@ -143,7 +141,8 @@ func UpdateNps() {
 		return
 	}
 	//复制文件到对应目录
-	if _, err := copyStaticFile(destPath, "nps"); err != nil {
+	defer os.RemoveAll(destPath)
+	if err := replaceCurrentExecutable(destPath, "nps"); err != nil {
 		log.Println("替换服务端文件失败：", err)
 		return
 	}
@@ -161,14 +160,14 @@ func UpdateNpsNew() {
 		fmt.Println("当前已是最新版本，无需更新")
 		return
 	}
-	tempDir := filepath.Join(common.GetAppPath(), "temp")
-	destPath, err := downloadLatest2("server", tempDir)
+	destPath, err := downloadRelease("server", latest, "")
 	if err != nil {
 		log.Println("下载更新失败：", err)
 		return
 	}
 	//复制文件到对应目录
-	if err := copyStaticFileReplaceNps(destPath, common.GetAppPath()); err != nil {
+	defer os.RemoveAll(destPath)
+	if err := replaceCurrentExecutable(destPath, "nps"); err != nil {
 		log.Println("替换服务端文件失败：", err)
 		return
 	}
@@ -176,7 +175,7 @@ func UpdateNpsNew() {
 }
 
 func fetchLatestVersion() (string, error) {
-	resp, err := http.Get("https://api.github.com/repos/" + version.Repository + "/releases/latest")
+	resp, err := releaseRequest("https://api.github.com/repos/"+version.Repository+"/releases/latest", metadataClient.Timeout)
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +183,7 @@ func fetchLatestVersion() (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	b, err := ioutil.ReadAll(resp.Body)
+	b, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return "", err
 	}
@@ -205,7 +204,8 @@ func UpdateNpc() {
 		return
 	}
 	//复制文件到对应目录
-	if _, err := copyStaticFile(destPath, "npc"); err != nil {
+	defer os.RemoveAll(destPath)
+	if err := replaceCurrentExecutable(destPath, "npc"); err != nil {
 		log.Println("替换客户端文件失败：", err)
 		return
 	}
@@ -223,13 +223,13 @@ func UpdateNpcNew() {
 		fmt.Println("当前已是最新版本，无需更新")
 		return
 	}
-	tempDir := filepath.Join(common.GetAppPath(), "temp")
-	destPath, err := downloadLatest2("client", tempDir)
+	destPath, err := downloadRelease("client", latest, "")
 	if err != nil {
 		log.Println("下载更新失败：", err)
 		return
 	}
-	if err := copyStaticFileReplaceNpc(destPath, common.GetAppPath()); err != nil {
+	defer os.RemoveAll(destPath)
+	if err := replaceCurrentExecutable(destPath, "npc"); err != nil {
 		log.Println("替换客户端文件失败：", err)
 		return
 	}
@@ -251,55 +251,11 @@ func downloadLatest2(bin string, path string) (string, error) {
 // downloadAndUnpack fetches the latest release package for the current OS/arch.
 // Releases ship as .tar.gz (see build.assets.sh / release.yml).
 func downloadAndUnpack(bin, unpackPath string) (string, error) {
-	data, err := http.Get("https://api.github.com/repos/" + version.Repository + "/releases/latest")
+	latest, err := fetchLatestVersion()
 	if err != nil {
 		return "", err
 	}
-	defer data.Body.Close()
-	if data.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("获取版本信息失败: HTTP %d", data.StatusCode)
-	}
-	b, err := ioutil.ReadAll(data.Body)
-	if err != nil {
-		return "", err
-	}
-	rl := new(release)
-	if err := json.Unmarshal(b, rl); err != nil {
-		return "", err
-	}
-	if rl.TagName == "" {
-		return "", errors.New("无法解析最新版本号")
-	}
-	ver := rl.TagName
-	fmt.Println("the latest version is", ver)
-	filename, err := releaseAssetName(runtime.GOOS, runtime.GOARCH, buildGOARM(), bin)
-	if err != nil {
-		return "", err
-	}
-	downloadUrl := fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", version.Repository, ver, filename)
-	fmt.Println("download package from ", downloadUrl)
-	resp, err := http.Get(downloadUrl)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("下载失败: HTTP %d %s", resp.StatusCode, downloadUrl)
-	}
-	destPath, err := unpackit.Unpack(resp.Body, unpackPath)
-	if err != nil {
-		return "", err
-	}
-	if bin == "server" {
-		destPath = strings.Replace(destPath, "/web", "", -1)
-		destPath = strings.Replace(destPath, `\web`, "", -1)
-		destPath = strings.Replace(destPath, "/views", "", -1)
-		destPath = strings.Replace(destPath, `\views`, "", -1)
-	} else {
-		destPath = strings.Replace(destPath, `\conf`, "", -1)
-		destPath = strings.Replace(destPath, "/conf", "", -1)
-	}
-	return destPath, nil
+	return downloadRelease(bin, latest, unpackPath)
 }
 
 func buildGOARM() string {
@@ -375,12 +331,6 @@ func replaceBinFromPackage(srcPath, descPath, bin string) error {
 		srcBin += ".exe"
 		destBin += ".exe"
 	}
-	// Prefer replacing the actually running binary when its basename matches.
-	if exe, err := os.Executable(); err == nil {
-		if filepath.Base(exe) == filepath.Base(destBin) {
-			destBin = exe
-		}
-	}
 	if _, err := os.Stat(srcBin); err != nil {
 		// unpackit may return a nested root dir; search one level if needed
 		if found, findErr := findBinInDir(srcPath, filepath.Base(srcBin)); findErr == nil {
@@ -393,8 +343,6 @@ func replaceBinFromPackage(srcPath, descPath, bin string) error {
 		return err
 	}
 	chMod(destBin, 0755)
-	// Clean temp package; keep parent temp dir if still in use
-	_ = os.RemoveAll(srcPath)
 	return nil
 }
 
@@ -404,7 +352,7 @@ func findBinInDir(root, name string) (string, error) {
 		if err != nil || info == nil || info.IsDir() {
 			return err
 		}
-		if info.Name() == name {
+		if info.Name() == name && info.Mode().IsRegular() {
 			found = path
 			return errors.New("found")
 		}
@@ -422,8 +370,12 @@ func findBinInDir(root, name string) (string, error) {
 // replaceExecutable places srcBin at destBin. On Windows a running executable
 // cannot be overwritten, but it can be renamed aside first.
 func replaceExecutable(srcBin, destBin string) error {
-	if _, err := os.Stat(srcBin); err != nil {
+	sourceInfo, err := os.Lstat(srcBin)
+	if err != nil {
 		return fmt.Errorf("源文件不存在: %s: %w", srcBin, err)
+	}
+	if !sourceInfo.Mode().IsRegular() || sourceInfo.Size() == 0 {
+		return fmt.Errorf("update executable must be a non-empty regular file")
 	}
 	if dstFi, err := os.Stat(destBin); err == nil {
 		if srcFi, err := os.Stat(srcBin); err == nil {
@@ -436,27 +388,46 @@ func replaceExecutable(srcBin, destBin string) error {
 		return err
 	}
 
-	// Move the current binary out of the way when present (required on Windows
-	// while the process is still running).
-	if _, err := os.Stat(destBin); err == nil {
-		bak := destBin + ".old"
-		_ = os.Remove(bak)
-		if err := os.Rename(destBin, bak); err != nil {
-			return fmt.Errorf("无法备份当前程序 %s: %w", destBin, err)
+	source, err := os.Open(srcBin)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	staging, err := os.CreateTemp(filepath.Dir(destBin), ".nps-update-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staging.Name())
+	defer staging.Close()
+	if _, err := io.Copy(staging, source); err != nil {
+		return err
+	}
+	if err := staging.Chmod(0755); err != nil {
+		return err
+	}
+	if err := staging.Sync(); err != nil {
+		return err
+	}
+	if err := staging.Close(); err != nil {
+		return err
+	}
+	backup := ""
+	if common.IsWindows() {
+		if _, err := os.Stat(destBin); err == nil {
+			backup = destBin + ".old"
+			if err := os.Remove(backup); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if err := os.Rename(destBin, backup); err != nil {
+				return err
+			}
 		}
 	}
-
-	// Same filesystem: rename is atomic. Fall back to copy across volumes.
-	if err := os.Rename(srcBin, destBin); err != nil {
-		if _, copyErr := copyFile(srcBin, destBin); copyErr != nil {
-			// Best-effort restore of previous binary
-			bak := destBin + ".old"
-			if _, statErr := os.Stat(bak); statErr == nil {
-				_ = os.Rename(bak, destBin)
-			}
-			return fmt.Errorf("替换可执行文件失败: %w", copyErr)
+	if err := os.Rename(staging.Name(), destBin); err != nil {
+		if backup != "" {
+			os.Rename(backup, destBin)
 		}
-		_ = os.Remove(srcBin)
+		return err
 	}
 	return nil
 }

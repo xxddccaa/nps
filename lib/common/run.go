@@ -51,10 +51,14 @@ func GetInstallPath() string {
 
 // Get the absolute path to the running directory
 func GetAppPath() string {
-	if path, err := filepath.Abs(filepath.Dir(os.Args[0])); err == nil {
-		return path
+	executable, err := os.Executable()
+	if err != nil {
+		return ""
 	}
-	return os.Args[0]
+	if resolved, err := filepath.EvalSymlinks(executable); err == nil {
+		executable = resolved
+	}
+	return filepath.Dir(executable)
 }
 
 // Determine whether the current system is a Windows system?
