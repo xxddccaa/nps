@@ -24,12 +24,13 @@ func browserWithSession(t *testing.T, sid string) *http.Client {
 	return c
 }
 
-// The session id was kept across login, so an id planted before login (for
-// example by a page on another port of the same host) was authenticated too.
 func TestLoginRotatesSessionId(t *testing.T) {
-	const planted = "0123456789abcdef0123456789abcdef"
-	victim := browserWithSession(t, planted)
-	get(t, victim, "/login/index") // the planted id becomes a real session
+	victim := newBrowser(t)
+	get(t, victim, "/login/index")
+	planted := sessionCookie(victim)
+	if planted == "" {
+		t.Fatal("login page did not issue a session cookie")
+	}
 	if r := ajax(t, victim, "/login/verify", url.Values{"username": {adminUser}, "password": {adminPass}}); r.Status(t) != 1 {
 		t.Fatalf("login failed: %s", r.Body)
 	}

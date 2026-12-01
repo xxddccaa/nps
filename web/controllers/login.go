@@ -194,6 +194,7 @@ func (self *LoginController) doLogin(username, password string, explicit bool) b
 		})
 	}
 	if auth {
+		self.SessionRegenerateID()
 		self.SetSession("auth", true)
 		if explicit {
 			loginLimit.success(ip)
