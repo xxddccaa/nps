@@ -123,6 +123,7 @@ func (s *BaseController) loginRequired() {
 // 加载模板
 func (s *BaseController) display(tpl ...string) {
 	s.Data["web_base_url"] = beego.AppConfig.String("web_base_url")
+	s.Data["repository_url"] = "https://github.com/" + version.Repository
 	var tplname string
 	if s.Data["menu"] == nil {
 		s.Data["menu"] = s.actionName
