@@ -123,67 +123,99 @@ func (s *ClientController) Edit() {
 			s.AjaxErr("client ID not found")
 			return
 		} else {
-			remark := s.getEscapeString("remark")
-			webUserName := s.getEscapeString("web_username")
-			webPassword := s.getEscapeString("web_password")
+			escapeInput := func(key, current string) string {
+				if !s.Ctx.Request.Form.Has(key) {
+					return current
+				}
+				return s.getEscapeString(key)
+			}
+			intInput := func(key string, current int) int {
+				if !s.Ctx.Request.Form.Has(key) {
+					return current
+				}
+				return s.GetIntNoErr(key)
+			}
+			boolInput := func(key string, current bool) bool {
+				if !s.Ctx.Request.Form.Has(key) {
+					return current
+				}
+				return s.GetBoolNoErr(key)
+			}
+			webUserName := c.WebUserName
+			webPassword := escapeInput("web_password", c.WebPassword)
 			canChangeUserName := s.GetSession("isAdmin").(bool) || file.GetDb().GetGlobalSettings().AllowUserChangeUsername
 			if canChangeUserName {
+				webUserName = escapeInput("web_username", c.WebUserName)
 				if msg := validateClientWebPair(webUserName, webPassword); msg != "" {
 					s.AjaxErr(msg)
 					return
 				}
 			}
-			if webUserName != "" {
+			if canChangeUserName && webUserName != "" {
 				if webUserName == beego.AppConfig.String("web_username") || !file.GetDb().VerifyUserName(webUserName, c.Id) {
 					s.AjaxErr("web login username duplicate, please reset")
 					return
 				}
 			}
+			previousRateLimit := c.RateLimit
 			if s.GetSession("isAdmin").(bool) {
-				if !file.GetDb().VerifyVkey(s.getEscapeString("vkey"), c.Id) {
+				vkey := escapeInput("vkey", c.VerifyKey)
+				if !file.GetDb().VerifyVkey(vkey, c.Id) {
 					s.AjaxErr("Vkey duplicate, please reset")
 					return
 				}
-				c.VerifyKey = s.getEscapeString("vkey")
-				c.Flow.FlowLimit = int64(s.GetIntNoErr("flow_limit"))
-				c.RateLimit = s.GetIntNoErr("rate_limit")
-				c.MaxConn = s.GetIntNoErr("max_conn")
-				c.MaxTunnelNum = s.GetIntNoErr("max_tunnel")
-				// Usage counters, expiry and config-file access are quotas the
-				// admin grants; a client user could reset or extend them.
-				if s.GetString("flow_inlet") != "" {
-					c.Flow.InletFlow = int64(s.GetIntNoErr("flow_inlet"))
+				flowLimit, inlet, export := c.Flow.FlowLimit, c.Flow.InletFlow, c.Flow.ExportFlow
+				if s.Ctx.Request.Form.Has("flow_limit") {
+					flowLimit = int64(s.GetIntNoErr("flow_limit"))
 				}
-				if s.GetString("flow_export") != "" {
-					c.Flow.ExportFlow = int64(s.GetIntNoErr("flow_export"))
+				if s.Ctx.Request.Form.Has("flow_inlet") {
+					inlet = int64(s.GetIntNoErr("flow_inlet"))
 				}
-				c.ConfigConnAllow = s.GetBoolNoErr("config_conn_allow")
-				c.ExpireTime = normalizeExpireTime(s.getEscapeString("expire_time"))
+				if s.Ctx.Request.Form.Has("flow_export") {
+					export = int64(s.GetIntNoErr("flow_export"))
+				}
+				rateLimit := intInput("rate_limit", c.RateLimit)
+				maxConn := intInput("max_conn", c.MaxConn)
+				maxTunnel := intInput("max_tunnel", c.MaxTunnelNum)
+				c.VerifyKey = vkey
+				c.Flow.FlowLimit, c.Flow.InletFlow, c.Flow.ExportFlow = flowLimit, inlet, export
+				c.RateLimit, c.MaxConn, c.MaxTunnelNum = rateLimit, maxConn, maxTunnel
+				c.ConfigConnAllow = boolInput("config_conn_allow", c.ConfigConnAllow)
+				if s.Ctx.Request.Form.Has("expire_time") {
+					c.ExpireTime = normalizeExpireTime(s.getEscapeString("expire_time"))
+				}
 			}
-			c.Remark = remark
-			c.Cnf.U = s.getEscapeString("u")
-			c.Cnf.P = s.getEscapeString("p")
-			c.Cnf.Compress = common.GetBoolByStr(s.getEscapeString("compress"))
-			c.Cnf.Crypt = s.GetBoolNoErr("crypt")
+			c.Remark = escapeInput("remark", c.Remark)
+			c.Cnf.U = escapeInput("u", c.Cnf.U)
+			c.Cnf.P = escapeInput("p", c.Cnf.P)
+			if s.Ctx.Request.Form.Has("compress") {
+				c.Cnf.Compress = common.GetBoolByStr(s.getEscapeString("compress"))
+			}
+			c.Cnf.Crypt = boolInput("crypt", c.Cnf.Crypt)
 			if canChangeUserName {
 				c.WebUserName = webUserName
 			}
 			c.WebPassword = webPassword
-			c.IpWhite = s.GetBoolNoErr("ipwhite")
-			c.IpWhitePass = s.getEscapeString("ipwhitepass")
-			c.IpWhiteList = RemoveRepeatedElement(strings.Split(s.getEscapeString("ipwhitelist"), "\r\n"))
-			if c.Rate != nil {
-				c.Rate.Stop()
+			c.IpWhite = boolInput("ipwhite", c.IpWhite)
+			c.IpWhitePass = escapeInput("ipwhitepass", c.IpWhitePass)
+			if s.Ctx.Request.Form.Has("ipwhitelist") {
+				c.IpWhiteList = RemoveRepeatedElement(strings.Split(s.getEscapeString("ipwhitelist"), "\r\n"))
 			}
-			if c.RateLimit > 0 {
-				c.Rate = rate.NewRate(int64(c.RateLimit * 1024))
-				c.Rate.Start()
-			} else {
-				c.Rate = rate.NewRate((2 << 23) * 1024)
+			if c.Rate == nil || previousRateLimit != c.RateLimit {
+				if c.Rate != nil {
+					c.Rate.Stop()
+				}
+				if c.RateLimit > 0 {
+					c.Rate = rate.NewRate(int64(c.RateLimit * 1024))
+				} else {
+					c.Rate = rate.NewRate((2 << 23) * 1024)
+				}
 				c.Rate.Start()
 			}
 
-			c.BlackIpList = RemoveRepeatedElement(strings.Split(s.getEscapeString("blackiplist"), "\r\n"))
+			if s.Ctx.Request.Form.Has("blackiplist") {
+				c.BlackIpList = RemoveRepeatedElement(strings.Split(s.getEscapeString("blackiplist"), "\r\n"))
+			}
 			file.GetDb().JsonDb.StoreClientsToJsonFile()
 		}
 		s.AjaxOk("save success")
