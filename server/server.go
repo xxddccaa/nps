@@ -78,7 +78,7 @@ func DealBridgeTask() {
 			}
 		case s := <-Bridge.SecretChan:
 			logs.Trace("New secret connection, addr", s.Conn.Conn.RemoteAddr())
-			if t := file.GetDb().GetTaskByMd5Password(s.Password); t != nil {
+			if t := file.GetDb().GetTaskByMd5Password(s.Password, "secret", "p2p"); t != nil {
 				if t.Status {
 					// 回退到服务端转发时也要计入客户端流量，否则客户端维度的统计缺失（#103）。
 					// 传入 task 后 CopyBuffer 会同时累加隧道流量。

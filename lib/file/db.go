@@ -161,11 +161,20 @@ func (s *DbUtils) hasPersistedTaskLocked() bool {
 }
 
 // md5 password
-func (s *DbUtils) GetTaskByMd5Password(p string) (t *Tunnel) {
+// GetTaskByMd5Password finds the tunnel of one of modes whose non-empty
+// password hashes to p. Ordinary tunnels usually have no password, so an
+// unrestricted lookup would hand them to anyone sending md5("").
+func (s *DbUtils) GetTaskByMd5Password(p string, modes ...string) (t *Tunnel) {
 	s.JsonDb.Tasks.Range(func(key, value interface{}) bool {
-		if crypt.Md5(value.(*Tunnel).Password) == p {
-			t = value.(*Tunnel)
-			return false
+		v := value.(*Tunnel)
+		if v.Password == "" || crypt.Md5(v.Password) != p {
+			return true
+		}
+		for _, m := range modes {
+			if v.Mode == m {
+				t = v
+				return false
+			}
 		}
 		return true
 	})
