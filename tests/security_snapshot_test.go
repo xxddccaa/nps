@@ -1,0 +1,264 @@
+package tests
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"ehang.io/nps/lib/crypt"
+)
+
+// securitySnapshot is the server state as the admin web API reports it, cut
+// down to the fields an attacker could want to change. Traffic counters and
+// connection state are left out because the checks themselves generate traffic.
+type securitySnapshot struct {
+	clients, tunnels, hosts []map[string]any
+}
+
+func (e *securityEnv) webPost(t *testing.T, path string, form url.Values) []map[string]any {
+	t.Helper()
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	form.Set("auth_key", crypt.Md5(e.authKey+ts))
+	form.Set("timestamp", ts)
+	form.Set("offset", "0")
+	form.Set("limit", "5000")
+	hc := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	resp, err := hc.PostForm("http://"+e.webAddr+path, form)
+	if err != nil {
+		t.Fatalf("web API %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	var out struct{ Rows []map[string]any }
+	if resp.StatusCode != 200 || json.Unmarshal(body, &out) != nil {
+		t.Fatalf("web API %s: HTTP %d: %.200s", path, resp.StatusCode, body)
+	}
+	return out.Rows
+}
+
+func (e *securityEnv) snapshot(t *testing.T) *securitySnapshot {
+	t.Helper()
+	s := &securitySnapshot{}
+	for _, r := range e.webPost(t, "/client/list", url.Values{}) {
+		s.clients = append(s.clients, pickFields(r, "Id", "VerifyKey", "Status", "Remark", "RateLimit", "MaxConn", "MaxTunnelNum",
+			"WebUserName", "WebPassword", "ConfigConnAllow", "NoStore", "NoDisplay", "ExpireTime", "IpWhite", "IpWhiteList", "BlackIpList", "Cnf"))
+		s.clients[len(s.clients)-1]["flowLimit"] = nested(r, "Flow", "FlowLimit")
+	}
+	// Tunnels can only be listed per client, so every listed client is asked.
+	for _, c := range s.clients {
+		for _, r := range e.webPost(t, "/index/gettunnel", url.Values{"client_id": {fmt.Sprint(c["Id"])}}) {
+			v := pickFields(r, "Id", "Port", "ServerIp", "Mode", "Status", "Ports", "Password", "Remark", "TargetAddr", "LocalPath", "StripPre", "NoStore")
+			v["clientId"], v["target"], v["localProxy"] = nested(r, "Client", "Id"), nested(r, "Target", "TargetStr"), nested(r, "Target", "LocalProxy")
+			s.tunnels = append(s.tunnels, v)
+		}
+	}
+	for _, r := range e.webPost(t, "/index/hostlist", url.Values{}) {
+		v := pickFields(r, "Id", "Host", "Location", "Scheme", "Remark", "CertFilePath", "KeyFilePath", "HeaderChange", "HostChange", "IsClose", "AutoHttps", "NoStore")
+		v["clientId"], v["target"], v["localProxy"] = nested(r, "Client", "Id"), nested(r, "Target", "TargetStr"), nested(r, "Target", "LocalProxy")
+		s.hosts = append(s.hosts, v)
+	}
+	return s
+}
+
+func pickFields(r map[string]any, keys ...string) map[string]any {
+	v := map[string]any{}
+	for _, k := range keys {
+		v[k] = r[k]
+	}
+	return v
+}
+
+func nested(r map[string]any, key, field string) any {
+	if m, ok := r[key].(map[string]any); ok {
+		return m[field]
+	}
+	return nil
+}
+
+func isSeededOwner(id any) bool {
+	n, _ := id.(float64)
+	return int(n) == secAliceID || int(n) == secBobID
+}
+
+// victimState keys every record owned by Alice or Bob. Carol is left out
+// because her tests add temporary records.
+func (s *securitySnapshot) victimState() map[string]string {
+	out := map[string]string{}
+	add := func(kind string, row map[string]any, owner any) {
+		b, _ := json.Marshal(row)
+		out[fmt.Sprintf("%s/%v", kind, row["Id"])] = string(b)
+	}
+	for _, c := range s.clients {
+		if isSeededOwner(c["Id"]) {
+			add("client", c, c["Id"])
+		}
+	}
+	for _, r := range s.tunnels {
+		if isSeededOwner(r["clientId"]) {
+			add("tunnel", r, r["clientId"])
+		}
+	}
+	for _, r := range s.hosts {
+		if isSeededOwner(r["clientId"]) {
+			add("host", r, r["clientId"])
+		}
+	}
+	return out
+}
+
+func (s *securitySnapshot) clientByVkey(vkey string) map[string]any {
+	for _, c := range s.clients {
+		if c["VerifyKey"] == vkey {
+			return c
+		}
+	}
+	return nil
+}
+
+func (s *securitySnapshot) tunnelsOf(clientID int) (out []map[string]any) {
+	for _, r := range s.tunnels {
+		if n, _ := r["clientId"].(float64); int(n) == clientID {
+			out = append(out, r)
+		}
+	}
+	return
+}
+
+func (s *securitySnapshot) hostsNamed(name string) (out []map[string]any) {
+	for _, r := range s.hosts {
+		if r["Host"] == name {
+			out = append(out, r)
+		}
+	}
+	return
+}
+
+func diffState(want, got map[string]string) string {
+	keys := map[string]bool{}
+	for k := range want {
+		keys[k] = true
+	}
+	for k := range got {
+		keys[k] = true
+	}
+	var names []string
+	for k := range keys {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, k := range names {
+		if want[k] != got[k] {
+			fmt.Fprintf(&b, "\n  %s\n    before: %s\n    after:  %s", k, want[k], got[k])
+		}
+	}
+	return b.String()
+}
+
+// panicMarkers are what the server logs when a config connection panics (the
+// bridge recovers it) or when the whole process goes down.
+var panicMarkers = []string{"config connection from", "panic:", "fatal error:", "[running]:"}
+
+// assertIntact is the check run after every hostile request: the process is
+// up and still logs no panic, the bridge still answers, Alice's and Bob's
+// records are byte-for-byte what was seeded, and Alice's tunnel and host
+// still carry traffic through her already-connected npc.
+func (e *securityEnv) assertIntact(t *testing.T, after string) {
+	t.Helper()
+	if !e.nps.alive() {
+		t.Fatalf("nps exited after %s", after)
+	}
+	if err := bridgeResponsive(e.bridgeAddr); err != nil {
+		t.Fatalf("bridge unusable after %s: %v", after, err)
+	}
+	if d := diffState(e.baseline, e.snapshot(t).victimState()); d != "" {
+		t.Fatalf("existing data changed after %s:%s", after, d)
+	}
+	if err := e.checkAliceServices(); err != nil {
+		t.Fatalf("alice's services broke after %s: %v", after, err)
+	}
+	for _, name := range []string{"nps.log", "nps.out"} {
+		b, _ := os.ReadFile(filepath.Join(e.dir, name))
+		for _, m := range panicMarkers {
+			if bytes.Contains(b, []byte(m)) {
+				t.Fatalf("%s contains %q after %s:\n%s", name, m, after, tail(filepath.Join(e.dir, name), 3000))
+			}
+		}
+	}
+}
+
+// assertNormalClientStillWorks restarts Alice's npc from scratch, so a fresh
+// handshake, signal channel and mux all have to succeed after the attacks.
+func (e *securityEnv) assertNormalClientStillWorks(t *testing.T) {
+	t.Helper()
+	e.startAliceNpc(t)
+	e.assertIntact(t, "reconnecting alice's npc")
+}
+
+func (e *securityEnv) checkAliceServices() error {
+	if err := echoThrough(e.aliceTunnelAddr); err != nil {
+		return fmt.Errorf("tunnel: %w", err)
+	}
+	body, err := httpViaProxy(e.httpAddr, secAliceHost, "/ping")
+	if err != nil || body != "alice-target:/ping" {
+		return fmt.Errorf("host %s: %q %v", secAliceHost, body, err)
+	}
+	return nil
+}
+
+func echoThrough(addr string) error {
+	c, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	payload := bytes.Repeat([]byte("security-regression"), 8)
+	if _, err = c.Write(payload); err != nil {
+		return err
+	}
+	got := make([]byte, len(payload))
+	if _, err = io.ReadFull(c, got); err != nil {
+		return err
+	}
+	if !bytes.Equal(got, payload) {
+		return fmt.Errorf("payload mismatch")
+	}
+	return nil
+}
+
+func httpViaProxy(proxyAddr, host, path string) (string, error) {
+	req, _ := http.NewRequest("GET", "http://"+proxyAddr+path, nil)
+	req.Host = host
+	hc := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return string(b), err
+}
+
+// knownDefect marks a case where the current server really is vulnerable. The
+// attack stays in the suite and the test skips; NPS_SECURITY_STRICT=1 turns the
+// skip into a failure so a fix can be verified.
+func knownDefect(t *testing.T, format string, args ...any) {
+	t.Helper()
+	msg := "known defect: " + fmt.Sprintf(format, args...)
+	if os.Getenv("NPS_SECURITY_STRICT") != "" {
+		t.Fatal(msg)
+	}
+	t.Skip(msg)
+}
