@@ -3,6 +3,8 @@ package main
 import (
 	"embed"
 	"log"
+	"runtime"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -14,8 +16,13 @@ var assets embed.FS
 //go:embed build/appicon.png
 var trayIcon []byte
 
+// mainApp is read from the single-instance callback, which can fire before NewApp has run.
+var mainApp atomic.Pointer[App]
+
 func main() {
-	app := application.New(application.Options{
+	allowForegroundHandover()
+
+	options := application.Options{
 		Name: "NPS 客户端",
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -29,7 +36,16 @@ func main() {
 		Linux: application.LinuxOptions{
 			DisableQuitOnLastWindowClosed: true,
 		},
-	})
+	}
+	// The Linux backend needs a D-Bus session and aborts startup without one, so only Windows opts in.
+	if runtime.GOOS == "windows" {
+		options.SingleInstance = newSingleInstanceOptions(func([]string) {
+			if instance := mainApp.Load(); instance != nil {
+				instance.showMainWindow()
+			}
+		})
+	}
+	app := application.New(options)
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
@@ -50,7 +66,9 @@ func main() {
 		window.Hide()
 	})
 
-	app.RegisterService(application.NewService(NewApp(app, window)))
+	instance := NewApp(app, window)
+	mainApp.Store(instance)
+	app.RegisterService(application.NewService(instance))
 
 	if runErr := app.Run(); runErr != nil {
 		log.Fatal(runErr)

@@ -41,5 +41,6 @@ func (a *App) showMainWindow() {
 	}
 	a.app.Event.Emit("tray-show")
 	a.window.Show()
+	a.window.UnMinimise()
 	a.window.Focus()
 }
