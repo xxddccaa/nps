@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -35,6 +36,9 @@ type ConnectionLog struct {
 	Message   string `json:"message"`
 	Type      string `json:"type"` // "info", "error", "warning", "success"
 	ClientId  string `json:"clientId"`
+	// Seq is unique and increasing per client, and never restarts while the process runs. The timestamp
+	// has one-second resolution, so it cannot tell two identical lines apart.
+	Seq int64 `json:"seq"`
 }
 
 func NewApp(app *application.App, window *application.WebviewWindow) *App {
@@ -323,9 +327,29 @@ func (a *App) GetConnectionLogs(clientId string) ([]ConnectionLog, error) {
 	return getClientLogStore(clientId).snapshot(), nil
 }
 
-// ClearConnectionLogs 清空指定客户端的连接日志（内存缓冲与日志文件）
+// ClearConnectionLogs 清空指定客户端的连接日志（内存缓冲、日志文件及其轮转文件）
 func (a *App) ClearConnectionLogs(clientId string) error {
 	return getClientLogStore(clientId).clear()
+}
+
+// openDirectory is replaceable so tests do not launch a file manager.
+var openDirectory = func(a *App, dir string) error {
+	if a == nil || a.app == nil {
+		return errors.New("应用尚未就绪")
+	}
+	return a.app.Browser.OpenFile(dir)
+}
+
+// OpenLogDirectory 用系统文件管理器打开日志目录
+func (a *App) OpenLogDirectory() error {
+	dir := getLogsPath()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("打开日志目录失败: %v", err)
+	}
+	if err := openDirectory(a, dir); err != nil {
+		return fmt.Errorf("打开日志目录失败: %v", err)
+	}
+	return nil
 }
 
 // getExecutablePath 获取当前可执行文件的完整路径

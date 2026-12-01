@@ -12,6 +12,9 @@ vi.mock('../bindings/npc-gui/index.js', () => ({
     GetShortcuts: vi.fn().mockResolvedValue([{ name: 'test', addr: 'server', key: 'secret', status: 'stopped', tls: false }]),
     GetGuiSettings: vi.fn().mockResolvedValue({ startupEnabled: false, rememberClientState: false, logDir: '/test/logs', themeMode: 'light' }),
     GetDefaultLogDir: vi.fn().mockResolvedValue('/default/logs'),
+    GetConnectionLogs: vi.fn().mockResolvedValue([]),
+    ClearConnectionLogs: vi.fn().mockResolvedValue(undefined),
+    OpenLogDirectory: vi.fn().mockResolvedValue(undefined),
     TakeStoreNotice: vi.fn().mockResolvedValue(''),
     GetAppVersion: vi.fn().mockResolvedValue('test-version'),
     SaveGuiSettings: vi.fn().mockResolvedValue(undefined),
@@ -263,6 +266,85 @@ describe('App helper integration', () => {
       expect(AppAPI.AddShortcut).not.toHaveBeenCalled()
       expect(wrapper.vm.editingTarget).toBeNull()
       expect(wrapper.vm.message).toEqual({ text: '已保存', type: 'success' })
+    })
+  })
+
+  describe('log page', () => {
+    const entry = (message, seq, extra = {}) => ({ message, seq, clientId: 'server|secret', timestamp: '2026-12-01 10:00:00', type: 'info', ...extra })
+
+    const openLogs = async () => {
+      wrapper = mount(App)
+      await flushPromises()
+      wrapper.vm.activeView = 'logs'
+      await flushPromises()
+    }
+
+    it('shows repeated identical lines and keeps them in time order', async () => {
+      AppAPI.GetConnectionLogs.mockResolvedValue([
+        entry('连接服务器失败，将自动重连', 3, { timestamp: '2026-12-01 10:00:03' }),
+        entry('连接服务器失败，将自动重连', 1),
+        entry('连接服务器失败，将自动重连', 2)
+      ])
+      await openLogs()
+      const rows = wrapper.findAll('.log-item')
+      expect(rows).toHaveLength(3)
+      expect(wrapper.vm.allLogs.map(log => log.seq)).toEqual([1, 2, 3])
+      AppAPI.GetConnectionLogs.mockResolvedValue([])
+    })
+
+    it('filters by search text and offers to copy only what is shown', async () => {
+      AppAPI.GetConnectionLogs.mockResolvedValue([entry('alpha line', 1), entry('beta line', 2), entry('boom', 3, { type: 'error' })])
+      await openLogs()
+      wrapper.vm.logQuery = 'LINE'
+      await flushPromises()
+      expect(wrapper.findAll('.log-item')).toHaveLength(2)
+      await wrapper.vm.copyAllLogs()
+      expect(copyText).toHaveBeenCalledWith('2026-12-01 10:00:00 [info] test: alpha line\n2026-12-01 10:00:00 [info] test: beta line')
+      expect(wrapper.vm.message.text).toBe('已复制 2 条日志')
+      wrapper.vm.logQuery = 'nothing matches'
+      await flushPromises()
+      expect(wrapper.text()).toContain('没有匹配的日志')
+      AppAPI.GetConnectionLogs.mockResolvedValue([])
+    })
+
+    it('never puts the client id or key on the clipboard', async () => {
+      AppAPI.GetConnectionLogs.mockResolvedValue([entry('hello', 1)])
+      await openLogs()
+      await wrapper.vm.copyAllLogs()
+      expect(copyText.mock.calls.at(-1)[0]).not.toContain('secret')
+      AppAPI.GetConnectionLogs.mockResolvedValue([])
+    })
+
+    it('opens the log directory and reports a failure', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await openLogs()
+      await wrapper.vm.openLogDirectory()
+      expect(AppAPI.OpenLogDirectory).toHaveBeenCalledTimes(1)
+      AppAPI.OpenLogDirectory.mockRejectedValueOnce(new Error('打开日志目录失败: no file manager'))
+      await wrapper.vm.openLogDirectory()
+      expect(wrapper.vm.message).toEqual({ text: '打开日志目录失败: no file manager', type: 'error' })
+      errorSpy.mockRestore()
+    })
+
+    it('clears one client without dropping the others from view', async () => {
+      AppAPI.GetShortcuts.mockResolvedValue([
+        { name: 'test', addr: 'server', key: 'secret', status: 'stopped', tls: false },
+        { name: 'two', addr: 'other', key: 'k2', status: 'stopped', tls: false }
+      ])
+      AppAPI.GetConnectionLogs.mockImplementation(async (id) => [entry(`log of ${id}`, 1, { clientId: id })])
+      await openLogs()
+      expect(wrapper.vm.allLogs).toHaveLength(2)
+      wrapper.vm.selectedClientId = 'server|secret'
+      const cleared = wrapper.vm.clearLogs()
+      await flushPromises()
+      wrapper.vm.confirmOk()
+      await cleared
+      expect(AppAPI.ClearConnectionLogs).toHaveBeenCalledTimes(1)
+      expect(AppAPI.ClearConnectionLogs).toHaveBeenCalledWith('server|secret')
+      expect(wrapper.vm.allLogs.map(log => log.clientId)).toEqual(['other|k2'])
+      AppAPI.GetConnectionLogs.mockReset()
+      AppAPI.GetConnectionLogs.mockResolvedValue([])
+      AppAPI.GetShortcuts.mockResolvedValue([{ name: 'test', addr: 'server', key: 'secret', status: 'stopped', tls: false }])
     })
   })
 

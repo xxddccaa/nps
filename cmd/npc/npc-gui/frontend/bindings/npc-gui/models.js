@@ -86,6 +86,15 @@ export class ConnectionLog {
              */
             this["clientId"] = "";
         }
+        if (!("seq" in $$source)) {
+            /**
+             * Seq is unique and increasing per client, and never restarts while the process runs. The timestamp
+             * has one-second resolution, so it cannot tell two identical lines apart.
+             * @member
+             * @type {number}
+             */
+            this["seq"] = 0;
+        }
 
         Object.assign(this, $$source);
     }

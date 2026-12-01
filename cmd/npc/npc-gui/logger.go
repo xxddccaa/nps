@@ -3,8 +3,10 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -126,6 +128,17 @@ func (w *rotatingFileWriter) truncate() error {
 	return nil
 }
 
+// removeBackups deletes the rotated copies so a cleared log cannot reappear from them.
+func (w *rotatingFileWriter) removeBackups() error {
+	var firstErr error
+	for i := 1; i <= w.maxBackups; i++ {
+		if err := os.Remove(fmt.Sprintf("%s.%d", w.path, i)); err != nil && !errors.Is(err, fs.ErrNotExist) && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
 func (w *rotatingFileWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -177,6 +190,7 @@ type clientLogStore struct {
 	mu       sync.Mutex
 	clientId string
 	secret   string
+	nextSeq  int64
 	ring     *ringBuffer
 	file     *rotatingFileWriter
 }
@@ -222,6 +236,8 @@ func (s *clientLogStore) loadHistoryLocked() {
 			// The id is not persisted (it embeds the key); the store knows whose log this is.
 			e.ClientId = s.clientId
 			e.Message = redactLogMessage(e.Message, s.secret)
+			s.nextSeq++
+			e.Seq = s.nextSeq
 			s.ring.add(e)
 		}
 	}
@@ -242,10 +258,13 @@ func (s *clientLogStore) log(level, format string, v ...interface{}) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.nextSeq++
+	e.Seq = s.nextSeq
 	s.ring.add(e)
 	if s.file != nil {
 		persisted := e
 		persisted.ClientId = ""
+		persisted.Seq = 0
 		if line, err := json.Marshal(persisted); err == nil {
 			_, _ = s.file.Write(append(line, '\n'))
 		}
@@ -262,10 +281,13 @@ func (s *clientLogStore) clear() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ring.reset()
-	if s.file != nil {
-		return s.file.truncate()
+	if s.file == nil {
+		return nil
 	}
-	return nil
+	if err := s.file.truncate(); err != nil {
+		return err
+	}
+	return s.file.removeBackups()
 }
 
 func (s *clientLogStore) close() {

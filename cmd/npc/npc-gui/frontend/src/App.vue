@@ -198,7 +198,14 @@
                 {{ client.name }} ({{ client.addr }})
               </option>
             </select>
+            <input
+              v-model="logQuery"
+              type="search"
+              class="input logs-search"
+              placeholder="搜索日志内容"
+            />
             <div class="logs-actions">
+              <span v-if="logQuery.trim()" class="logs-count">{{ filteredLogs.length }} / {{ allLogs.length }}</span>
               <button v-if="!autoScroll" class="btn btn-outline" @click="scrollToBottom">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -206,6 +213,8 @@
                 </svg>
                 回到底部
               </button>
+              <button class="btn btn-outline" :disabled="filteredLogs.length === 0" @click="copyAllLogs">复制全部</button>
+              <button class="btn btn-outline" @click="openLogDirectory">打开日志目录</button>
               <button class="btn btn-outline" @click="clearLogs">清空日志</button>
             </div>
           </div>
@@ -213,9 +222,9 @@
           <div class="logs-container">
             <div class="log-content" ref="logContentRef" @scroll="onLogScroll">
               <div v-if="filteredLogs.length === 0" class="empty-logs">
-                <p>暂无日志记录</p>
+                <p>{{ logQuery.trim() ? '没有匹配的日志' : '暂无日志记录' }}</p>
               </div>
-              <div v-for="(log, index) in filteredLogs" :key="index" :class="['log-item', `log-${log.type}`]">
+              <div v-for="log in filteredLogs" :key="logKey(log)" :class="['log-item', `log-${log.type}`]">
                 <span class="log-dot"></span>
                 <span class="log-timestamp">{{ log.timestamp }}</span>
                 <span class="log-message">{{ log.message }}</span>
@@ -390,7 +399,7 @@ import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 // 直接导入 Wails 生成的 API 绑定
 import { App as AppAPI } from '../bindings/npc-gui/index.js'
 import { getClientId, parseShortcutCommand, validateManualShortcut } from './lib/clients.js'
-import { mergeLogs } from './lib/logs.js'
+import { filterLogs, formatLogsForCopy, logKey, mergeLogs } from './lib/logs.js'
 import { copyText } from './lib/clipboard.js'
 import { maskKey } from './lib/mask.js'
 import { createVisibilityPoller } from './lib/polling.js'
@@ -405,6 +414,7 @@ export default {
     const commandInput = ref('')
     const message = ref(null)
     const selectedClientId = ref('')
+    const logQuery = ref('')
     const allLogs = ref([])
     const logContentRef = ref(null)
     const autoScroll = ref(true)
@@ -634,6 +644,7 @@ export default {
     let ToggleClient = AppAPI.ToggleClient
     let GetConnectionLogs = AppAPI.GetConnectionLogs
     let ClearConnectionLogs = AppAPI.ClearConnectionLogs
+    let OpenLogDirectory = AppAPI.OpenLogDirectory
 
     // 在普通浏览器里运行时 Wails API 可能不存在，提供简单 mock 方便调试 UI
     // 同时尝试绑定新的设置 & clientStates API
@@ -681,6 +692,7 @@ export default {
           { timestamp: '2024-01-09 10:30:15', message: 'Mock 日志消息', type: 'info', clientId: clientId }
         ]
       }
+      OpenLogDirectory = async () => { console.log('mock OpenLogDirectory') }
       ClearConnectionLogs = async (clientId) => {
         console.log('mock ClearConnectionLogs', clientId)
         return
@@ -1052,33 +1064,47 @@ export default {
       }
     }
 
-    const filteredLogs = computed(() => {
-      // 只在选择了特定客户端时过滤，否则显示所有日志
-      if (selectedClientId.value) {
-        // 使用缓存避免频繁创建新数组
-        return allLogs.value.filter(log => log.clientId === selectedClientId.value)
-      }
-      return allLogs.value
-    })
+    const filteredLogs = computed(() => filterLogs(allLogs.value, { clientId: selectedClientId.value, query: logQuery.value }))
 
     const clearLogs = async () => {
-      const confirmed = await confirmDialog('确定要清空日志吗？')
+      const confirmed = await confirmDialog('确定要清空日志吗？包含已轮转的历史日志文件，清空后无法恢复。')
       if (!confirmed) return
       try {
         if (selectedClientId.value) {
           await ClearConnectionLogs(selectedClientId.value)
+          allLogs.value = allLogs.value.filter(log => log.clientId !== selectedClientId.value)
         } else {
           // 清空所有客户端的日志
           for (const client of clients.value) {
             const clientId = getClientId(client.addr, client.key)
             await ClearConnectionLogs(clientId)
           }
+          allLogs.value = []
         }
-        allLogs.value = []
         showMessage('日志已清空', 'success')
       } catch (error) {
         console.error('清空日志失败:', error)
-        showMessage('清空日志失败', 'error')
+        showMessage('清空日志失败: ' + extractErrorMessage(error), 'error')
+      }
+    }
+
+    const copyAllLogs = async () => {
+      if (filteredLogs.value.length === 0) return
+      try {
+        await copyText(formatLogsForCopy(filteredLogs.value, clients.value))
+        showMessage(`已复制 ${filteredLogs.value.length} 条日志`, 'success')
+      } catch (error) {
+        console.error('复制日志失败:', error)
+        showMessage('复制失败: ' + extractErrorMessage(error), 'error')
+      }
+    }
+
+    const openLogDirectory = async () => {
+      try {
+        await OpenLogDirectory()
+      } catch (error) {
+        console.error('打开日志目录失败:', error)
+        showMessage(extractErrorMessage(error), 'error')
       }
     }
 
@@ -1263,6 +1289,10 @@ export default {
       getStatusLabel,
       statusBadgeClass,
       isClientActive,
+      logQuery,
+      logKey,
+      copyAllLogs,
+      openLogDirectory,
       clearLogs,
       loadLogs,
       onLogScroll,
@@ -1964,6 +1994,7 @@ body {
 
 .logs-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
@@ -1971,14 +2002,28 @@ body {
 }
 
 .logs-select {
-  flex: 1;
+  flex: 1 1 180px;
+  min-width: 0;
   max-width: 360px;
+}
+
+.logs-search {
+  flex: 1 1 160px;
+  min-width: 120px;
+  max-width: 260px;
 }
 
 .logs-actions {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.logs-count {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 
 .logs-container {

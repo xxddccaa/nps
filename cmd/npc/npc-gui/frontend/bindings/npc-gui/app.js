@@ -43,7 +43,7 @@ export function CheckForUpdate() {
 }
 
 /**
- * ClearConnectionLogs 清空指定客户端的连接日志（内存缓冲与日志文件）
+ * ClearConnectionLogs 清空指定客户端的连接日志（内存缓冲、日志文件及其轮转文件）
  * @param {string} clientId
  * @returns {$CancellablePromise<void>}
  */
@@ -103,6 +103,14 @@ export function GetShortcuts() {
     return $Call.ByID(737927018).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType7($result);
     }));
+}
+
+/**
+ * OpenLogDirectory 用系统文件管理器打开日志目录
+ * @returns {$CancellablePromise<void>}
+ */
+export function OpenLogDirectory() {
+    return $Call.ByID(495849456);
 }
 
 /**
