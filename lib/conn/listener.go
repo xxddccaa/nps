@@ -1,21 +1,50 @@
 package conn
 
 import (
+	"errors"
 	"net"
 	"strings"
+	"sync"
 
 	"github.com/astaxie/beego/logs"
 	"github.com/xtaci/kcp-go"
 )
 
-func NewTcpListenerAndProcess(addr string, f func(c net.Conn), listener *net.Listener) error {
-	var err error
-	*listener, err = net.Listen("tcp", addr)
+// ManagedListener is a TCP listener whose Close may run before or while
+// ListenAndProcess creates it: tunnels are started in a goroutine and can be
+// stopped right away, and a listener created after Close would stay bound.
+type ManagedListener struct {
+	mu     sync.Mutex
+	l      net.Listener
+	closed bool
+}
+
+// ListenAndProcess listens on addr and serves connections with f until Close.
+func (m *ManagedListener) ListenAndProcess(addr string, f func(c net.Conn)) error {
+	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	Accept(*listener, f)
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		l.Close()
+		return errors.New("listener closed before it started")
+	}
+	m.l = l
+	m.mu.Unlock()
+	Accept(l, f)
 	return nil
+}
+
+func (m *ManagedListener) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = true
+	if m.l == nil {
+		return nil
+	}
+	return m.l.Close()
 }
 
 func NewKcpListenerAndProcess(addr string, f func(c net.Conn)) error {

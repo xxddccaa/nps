@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -49,6 +50,8 @@ type UdpModeServer struct {
 	listener  *net.UDPConn
 	closeOnce sync.Once
 	closeCh   chan struct{}
+	// mu orders Start's listener assignment against Close, which may run first.
+	mu sync.Mutex
 }
 
 func NewUdpModeServer(bridge *bridge.Bridge, task *file.Tunnel) *UdpModeServer {
@@ -65,10 +68,20 @@ func (s *UdpModeServer) Start() error {
 	if s.task.ServerIp == "" {
 		s.task.ServerIp = "0.0.0.0"
 	}
-	s.listener, err = net.ListenUDP("udp", &net.UDPAddr{net.ParseIP(s.task.ServerIp), s.task.Port, ""})
+	l, err := net.ListenUDP("udp", &net.UDPAddr{net.ParseIP(s.task.ServerIp), s.task.Port, ""})
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	select {
+	case <-s.closeCh:
+		s.mu.Unlock()
+		l.Close()
+		return errors.New("udp server closed before it started")
+	default:
+	}
+	s.listener = l
+	s.mu.Unlock()
 	go s.sweeper()
 	for {
 		buf := common.BufPoolUdp.Get().([]byte)
@@ -264,5 +277,11 @@ func (s *UdpModeServer) Close() error {
 		s.removeSession(k.(string), v.(*udpSession))
 		return true
 	})
-	return s.listener.Close()
+	s.mu.Lock()
+	l := s.listener
+	s.mu.Unlock()
+	if l == nil {
+		return nil
+	}
+	return l.Close()
 }
