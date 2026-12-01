@@ -3,6 +3,8 @@ package client
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"errors"
 	"net"
 	"net/http"
 	"strconv"
@@ -23,21 +25,36 @@ import (
 )
 
 type TRPClient struct {
-	svrAddr        string
-	bridgeConnType string
-	proxyUrl       string
-	vKey           string
-	p2pAddr        map[string]string
-	tunnel         *nps_mux.Mux
-	signal         *conn.Conn
-	cnf            *config.Config
-	disconnectTime int
-	once           sync.Once
-	closeCh        chan struct{} // closed when client is shutting down; stops ping
-	logger         Logger        // 每客户端独立的 logger，未设置时使用全局 logger
-	mu             sync.RWMutex
-	tlsEnabled     bool
+	svrAddr           string
+	bridgeConnType    string
+	proxyUrl          string
+	vKey              string
+	p2pAddr           map[string]string
+	tunnel            *nps_mux.Mux
+	signal            *conn.Conn
+	cnf               *config.Config
+	disconnectTime    int
+	once              sync.Once
+	closeCh           chan struct{} // closed when client is shutting down; stops ping
+	logger            Logger        // 每客户端独立的 logger，未设置时使用全局 logger
+	mu                sync.RWMutex
+	tlsEnabled        bool
+	connectionCtx     context.Context
+	cancel            context.CancelFunc
+	state             ConnectionState
+	lastError         error
+	stopOnAuthFailure bool
 }
+
+type ConnectionState string
+
+const (
+	StateStopped       ConnectionState = "stopped"
+	StateConnecting    ConnectionState = "connecting"
+	StateConnected     ConnectionState = "connected"
+	StateAuthFailed    ConnectionState = "auth_failed"
+	StateNetworkFailed ConnectionState = "network_failed"
+)
 
 // Logger 客户端日志接口，GUI / CLI 均可注入实现
 type Logger interface {
@@ -53,7 +70,11 @@ func NewRPClient(svraddr string, vKey string, bridgeConnType string, proxyUrl st
 	if cnf != nil && cnf.CommonConfig != nil {
 		tlsEnabled = cnf.CommonConfig.TlsEnable
 	}
+	connectionContext, cancel := context.WithCancel(context.Background())
 	return &TRPClient{
+		connectionCtx:  connectionContext,
+		cancel:         cancel,
+		state:          StateStopped,
 		tlsEnabled:     tlsEnabled,
 		svrAddr:        svraddr,
 		p2pAddr:        make(map[string]string, 0),
@@ -85,7 +106,39 @@ func (s *TRPClient) newConn(connectionType string) (*conn.Conn, error) {
 	s.mu.RLock()
 	tlsEnabled := s.tlsEnabled
 	s.mu.RUnlock()
-	return newConnWithTLS(s.bridgeConnType, s.vKey, s.svrAddr, connectionType, s.proxyUrl, tlsEnabled)
+	return newConnContext(s.connectionCtx, s.bridgeConnType, s.vKey, s.svrAddr, connectionType, s.proxyUrl, tlsEnabled)
+}
+
+func (s *TRPClient) SetStopOnAuthFailure(enabled bool) {
+	s.mu.Lock()
+	s.stopOnAuthFailure = enabled
+	s.mu.Unlock()
+}
+
+func (s *TRPClient) ConnectionStatus() (ConnectionState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state, s.lastError
+}
+
+func (s *TRPClient) recordError(err error) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isClosed() {
+		return false
+	}
+	s.lastError = err
+	s.state = StateNetworkFailed
+	if errors.Is(err, ErrAuthFailed) {
+		s.state = StateAuthFailed
+		return s.stopOnAuthFailure
+	}
+	return false
+}
+
+func (s *TRPClient) stopWithError(err error) {
+	s.recordError(err)
+	s.once.Do(s.closing)
 }
 
 func (s *TRPClient) getLogger() Logger {
@@ -131,7 +184,7 @@ func (s *TRPClient) logTrace(format string, v ...interface{}) {
 func (s *TRPClient) IsConnected() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.signal != nil
+	return s.signal != nil && s.tunnel != nil && !s.isClosed()
 }
 
 func (s *TRPClient) isClosed() bool {
@@ -160,15 +213,28 @@ retry:
 	if s.isClosed() {
 		return
 	}
+	s.mu.Lock()
+	if !s.isClosed() {
+		s.state, s.lastError = StateConnecting, nil
+	}
+	s.mu.Unlock()
 	c, err := s.newConn(common.WORK_MAIN)
 	if err != nil {
-		s.logError("The connection server failed and will be reconnected in five seconds, error", err.Error())
+		if s.isClosed() {
+			return
+		}
+		s.logError("The connection server failed and will be reconnected in five seconds, error: %v", err)
+		if s.recordError(err) {
+			s.once.Do(s.closing)
+			return
+		}
 		if s.waitRetry() {
 			goto retry
 		}
 		return
 	}
 	if c == nil {
+		s.recordError(errors.New("invalid server response"))
 		s.logError("Error data from server, and will be reconnected in five seconds")
 		if s.waitRetry() {
 			goto retry
@@ -204,11 +270,13 @@ func (s *TRPClient) handleMain() {
 	if signal == nil {
 		return
 	}
+	var mainError error
 mainLoop:
 	for {
 		flags, err := signal.ReadFlag()
 		if err != nil {
 			s.logError("Accept server data error %s, end this service", err.Error())
+			mainError = err
 			break
 		}
 		switch flags {
@@ -242,7 +310,10 @@ mainLoop:
 			}
 		}
 	}
-	s.Close()
+	if mainError == nil {
+		mainError = net.ErrClosed
+	}
+	s.stopWithError(mainError)
 }
 
 func (s *TRPClient) newUdpConn(localAddr, rAddr string, md5Password string) {
@@ -285,7 +356,7 @@ func (s *TRPClient) newChan() {
 		// WORK_MAIN may already be up; without Close the client stays half-connected
 		// (handleMain blocks, outer reconnect loop never runs). See #115.
 		s.logError("connect to %s error: %v, client will reconnect", s.svrAddr, err)
-		s.Close()
+		s.stopWithError(err)
 		return
 	}
 	multiplexer := nps_mux.NewMux(tunnel.Conn, s.bridgeConnType, s.disconnectTime)
@@ -296,12 +367,13 @@ func (s *TRPClient) newChan() {
 		return
 	}
 	s.tunnel = multiplexer
+	s.state, s.lastError = StateConnected, nil
 	s.mu.Unlock()
 	for {
 		src, err := multiplexer.Accept()
 		if err != nil {
 			s.logWarn(err.Error())
-			s.Close()
+			s.stopWithError(err)
 			break
 		}
 		go s.handleChan(src)
@@ -491,7 +563,7 @@ func (s *TRPClient) ping() {
 			tunnel := s.tunnel
 			s.mu.RUnlock()
 			if tunnel != nil && tunnel.IsClose() {
-				s.Close()
+				s.stopWithError(net.ErrClosed)
 				return
 			}
 		case <-s.closeCh:
@@ -502,9 +574,13 @@ func (s *TRPClient) ping() {
 
 func (s *TRPClient) Close() {
 	s.once.Do(s.closing)
+	s.mu.Lock()
+	s.state, s.lastError = StateStopped, nil
+	s.mu.Unlock()
 }
 
 func (s *TRPClient) closing() {
+	s.cancel()
 	// unblock ping; safe: closing runs only once via once.Do
 	select {
 	case <-s.closeCh:

@@ -32,6 +32,7 @@ import (
 )
 
 var defaultTLS atomic.Bool
+var ErrAuthFailed = errors.New("authentication failed")
 
 func SetTlsEnable(enabled bool) {
 	defaultTLS.Store(enabled)
@@ -200,6 +201,10 @@ func NewConn(tp string, vkey string, server string, connType string, proxyUrl st
 }
 
 func newConnWithTLS(tp string, vkey string, server string, connType string, proxyUrl string, tlsEnabled bool) (*conn.Conn, error) {
+	return newConnContext(context.Background(), tp, vkey, server, connType, proxyUrl, tlsEnabled)
+}
+
+func newConnContext(connectionContext context.Context, tp string, vkey string, server string, connType string, proxyUrl string, tlsEnabled bool) (*conn.Conn, error) {
 	var err error
 	var connection net.Conn
 	var sess *kcp.UDPSession
@@ -225,9 +230,11 @@ func newConnWithTLS(tp string, vkey string, server string, connType string, prox
 				conf := &tls.Config{
 					InsecureSkipVerify: true,
 				}
-				connection, err = tls.Dial("tcp", server, conf)
+				dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: conf}
+				connection, err = dialer.DialContext(connectionContext, "tcp", server)
 			} else {
-				connection, err = net.Dial("tcp", server)
+				dialer := &net.Dialer{Timeout: 10 * time.Second}
+				connection, err = dialer.DialContext(connectionContext, "tcp", server)
 			}
 
 			//header := &proxyproto.Header{
@@ -257,6 +264,14 @@ func newConnWithTLS(tp string, vkey string, server string, connType string, prox
 	if err != nil {
 		return nil, err
 	}
+	handshakeComplete := false
+	stopCancellation := context.AfterFunc(connectionContext, func() { connection.Close() })
+	defer stopCancellation()
+	defer func() {
+		if !handshakeComplete {
+			connection.Close()
+		}
+	}()
 	connection.SetDeadline(time.Now().Add(time.Second * 10))
 	defer connection.SetDeadline(time.Time{})
 	c := conn.NewConn(connection)
@@ -284,12 +299,18 @@ func newConnWithTLS(tp string, vkey string, server string, connType string, prox
 	if s, err := c.ReadFlag(); err != nil {
 		return nil, err
 	} else if s == common.VERIFY_EER {
-		return nil, errors.New(fmt.Sprintf("Validation key %s incorrect", vkey))
+		return nil, ErrAuthFailed
+	} else if s != common.VERIFY_SUCCESS {
+		return nil, errors.New("invalid authentication response")
 	}
 	if _, err := c.Write([]byte(connType)); err != nil {
 		return nil, err
 	}
 	c.SetAlive(tp)
+	if err := connectionContext.Err(); err != nil {
+		return nil, err
+	}
+	handshakeComplete = true
 
 	return c, nil
 }
