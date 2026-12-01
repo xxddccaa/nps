@@ -43,13 +43,13 @@ func NewConfig(path string) (c *Config, err error) {
 	c = new(Config)
 	var b []byte
 	if b, err = common.ReadAllFromFile(path); err != nil {
-		return
+		return nil, err
 	} else {
-		if c.content, err = common.ParseStr(string(b)); err != nil {
+		if c.content, err = common.ParseStr(strings.TrimPrefix(string(b), "\ufeff")); err != nil {
 			return nil, err
 		}
 		if c.title, err = getAllTitle(c.content); err != nil {
-			return
+			return nil, err
 		}
 		var nowIndex int
 		var nextIndex int
@@ -97,7 +97,10 @@ func NewConfig(path string) (c *Config, err error) {
 			}
 		}
 	}
-	return
+	if c.CommonConfig == nil {
+		return nil, errors.New("npc config requires a [common] section")
+	}
+	return c, nil
 }
 
 func getTitleContent(s string) string {
@@ -110,7 +113,7 @@ func dealCommon(s string) *CommonConfig {
 	c.Client = file.NewClient("", true, true)
 	c.Client.Cnf = new(file.Config)
 	for _, v := range splitStr(s) {
-		item := strings.Split(v, "=")
+		item := strings.SplitN(v, "=", 2)
 		if len(item) == 0 {
 			continue
 		} else if len(item) == 1 {
@@ -164,7 +167,7 @@ func dealHost(s string) *file.Host {
 	h.Scheme = "all"
 	var headerChange string
 	for _, v := range splitStr(s) {
-		item := strings.Split(v, "=")
+		item := strings.SplitN(v, "=", 2)
 		if len(item) == 0 {
 			continue
 		} else if len(item) == 1 {
@@ -194,7 +197,7 @@ func dealHost(s string) *file.Host {
 func dealHealth(s string) *file.Health {
 	h := &file.Health{}
 	for _, v := range splitStr(s) {
-		item := strings.Split(v, "=")
+		item := strings.SplitN(v, "=", 2)
 		if len(item) == 0 {
 			continue
 		} else if len(item) == 1 {
@@ -222,7 +225,7 @@ func dealTunnel(s string) *file.Tunnel {
 	t := &file.Tunnel{}
 	t.Target = new(file.Target)
 	for _, v := range splitStr(s) {
-		item := strings.Split(v, "=")
+		item := strings.SplitN(v, "=", 2)
 		if len(item) == 0 {
 			continue
 		} else if len(item) == 1 {
@@ -269,7 +272,7 @@ func dealTunnel(s string) *file.Tunnel {
 func dealMultiUser(s string) map[string]string {
 	multiUserMap := make(map[string]string)
 	for _, v := range splitStr(s) {
-		item := strings.Split(v, "=")
+		item := strings.SplitN(v, "=", 2)
 		if len(item) == 0 {
 			continue
 		} else if len(item) == 1 {
@@ -283,7 +286,7 @@ func dealMultiUser(s string) map[string]string {
 func delLocalService(s string) *LocalServer {
 	l := new(LocalServer)
 	for _, v := range splitStr(s) {
-		item := strings.Split(v, "=")
+		item := strings.SplitN(v, "=", 2)
 		if len(item) == 0 {
 			continue
 		} else if len(item) == 1 {
