@@ -557,3 +557,38 @@ func (s *DbUtils) GetInfoByHost(host string, r *http.Request) (h *Host, err erro
 	err = errors.New("The host could not be parsed")
 	return
 }
+
+// hostsOverlap reports whether two host patterns can match a common name.
+func hostsOverlap(a, b string) bool {
+	if a == b || a == "*" || b == "*" {
+		return true
+	}
+	if ok, _ := hostMatch(a, b); ok && !strings.Contains(b, "*") {
+		return true
+	}
+	if ok, _ := hostMatch(b, a); ok && !strings.Contains(a, "*") {
+		return true
+	}
+	if strings.HasPrefix(a, "*.") && strings.HasPrefix(b, "*.") {
+		return strings.HasSuffix(a[1:], b[1:]) || strings.HasSuffix(b[1:], a[1:])
+	}
+	return false
+}
+
+// HostConflictsWithOtherClient reports whether h overlaps a host of another
+// client, paused hosts included, so clients cannot take over each other's
+// domains or paths.
+func (s *DbUtils) HostConflictsWithOtherClient(h *Host) (conflict bool) {
+	s.JsonDb.Hosts.Range(func(key, value interface{}) bool {
+		v := value.(*Host)
+		if v.Id == h.Id || v.Client == nil || h.Client == nil || v.Client.Id == h.Client.Id {
+			return true
+		}
+		if hostsOverlap(v.Host, h.Host) {
+			conflict = true
+			return false
+		}
+		return true
+	})
+	return
+}

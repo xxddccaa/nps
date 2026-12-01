@@ -21,7 +21,6 @@ func tunnelByRemark(remark string) *file.Tunnel {
 	return found
 }
 
-
 // Secret tunnels open no listener, so these tests only exercise the
 // LocalProxy permission logic.
 

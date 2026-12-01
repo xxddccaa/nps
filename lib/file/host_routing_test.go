@@ -81,3 +81,35 @@ func TestGetInfoByHostRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestHostConflictsWithOtherClient(t *testing.T) {
+	db := routingDb(t, []hostSpec{
+		{id: 1, client: 1, host: "a.victim.test", location: "/"},
+		{id: 2, client: 1, host: "*.wild.test", location: "/"},
+		{id: 3, client: 1, host: "paused.test", location: "/", closed: true},
+	})
+	owner := &Client{Id: 1}
+	other := &Client{Id: 2}
+	cases := []struct {
+		client *Client
+		host   string
+		want   bool
+	}{
+		{other, "a.victim.test", true}, // same host, any location
+		{other, "*.victim.test", true}, // wildcard covering another client's host
+		{other, "x.wild.test", true},   // host covered by another client's wildcard
+		{other, "*.x.wild.test", true}, // narrower wildcard inside another's
+		{other, "*", true},             // catch-all covers everything
+		{other, "paused.test", true},   // a paused host still belongs to its client
+		{other, "b.victim.test", false},
+		{other, "wild.test", false},
+		{owner, "a.victim.test", false}, // a client may add its own paths
+		{owner, "*.victim.test", false},
+	}
+	for _, c := range cases {
+		h := &Host{Host: c.host, Location: "/x", Client: c.client}
+		if got := db.HostConflictsWithOtherClient(h); got != c.want {
+			t.Errorf("client %d adding %q: conflict=%v, want %v", c.client.Id, c.host, got, c.want)
+		}
+	}
+}

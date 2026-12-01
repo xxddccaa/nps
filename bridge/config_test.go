@@ -190,3 +190,16 @@ func TestConfigChannelRejectsHugePortRange(t *testing.T) {
 		t.Fatal("huge port range was accepted")
 	}
 }
+
+func TestConfigChannelCannotTakeOverAnotherClientsHost(t *testing.T) {
+	tb := newTestBridge(t)
+	victim := newDbClient(t, "cfg-host-victim", false)
+	vh := &file.Host{Host: "app.cfg-owner.test", Location: "/", Scheme: "all", Client: victim, Flow: &file.Flow{}, Target: &file.Target{TargetStr: "127.0.0.1:80"}}
+	if err := file.GetDb().NewHost(vh); err != nil {
+		t.Fatal(err)
+	}
+	owner := newDbClient(t, "cfg-host-attacker", true)
+	npc := tb.startConfig(t, false, owner)
+	npc.send(common.NEW_HOST, &file.Host{Host: "*.cfg-owner.test", Location: "/login", Target: &file.Target{TargetStr: "127.0.0.1:81"}})
+	npc.mustReply(false)
+}

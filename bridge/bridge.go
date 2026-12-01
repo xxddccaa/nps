@@ -660,7 +660,7 @@ loop:
 			// npc config files cannot request server-side dialling.
 			h.Target.LocalProxy = false
 			if !client.HasHost(h) {
-				if file.GetDb().IsHostExist(h) || reachedTunnelLimit(client) {
+				if file.GetDb().IsHostExist(h) || reachedTunnelLimit(client) || file.GetDb().HostConflictsWithOtherClient(h) {
 					fail = true
 					c.WriteAddFail()
 					break loop

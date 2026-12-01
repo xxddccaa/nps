@@ -431,6 +431,12 @@ func (s *IndexController) AddHost() {
 			return
 		}
 		h.Client = client
+		// The admin may split one domain between clients by path; client
+		// users must not overlap another client's domains.
+		if !s.isAdmin() && file.GetDb().HostConflictsWithOtherClient(h) {
+			s.AjaxErr("the host is used by another client")
+			return
+		}
 		if client.MaxTunnelNum != 0 && client.GetTunnelNum() >= client.MaxTunnelNum {
 			s.AjaxErr("The number of tunnels exceeds the limit")
 			return
@@ -480,12 +486,16 @@ func (s *IndexController) EditHost() {
 					return
 				}
 			}
-			if client, err := file.GetDb().GetClient(clientId); err != nil {
+			client, err := file.GetDb().GetClient(clientId)
+			if err != nil {
 				s.AjaxErr("modified error,the client is not exist")
 				return
-			} else {
-				h.Client = client
 			}
+			if !s.isAdmin() && file.GetDb().HostConflictsWithOtherClient(&file.Host{Id: h.Id, Host: host, Client: client}) {
+				s.AjaxErr("the host is used by another client")
+				return
+			}
+			h.Client = client
 			h.Host = host
 			localProxy := s.localProxyParam(h.Target != nil && h.Target.LocalProxy)
 			h.Target = &file.Target{TargetStr: target}
