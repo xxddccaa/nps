@@ -248,6 +248,7 @@ func (s *IndexController) Edit() {
 			target := s.getEscapeString("target")
 			password := s.getEscapeString("password")
 			localPath := s.getEscapeString("local_path")
+			wasRunning := t.Status
 			if msg := validateTunnelInput(mode, target, password, localPath); msg != "" {
 				s.AjaxErr(msg)
 				return
@@ -293,8 +294,10 @@ func (s *IndexController) Edit() {
 				t.Flow.ExportFlow = int64(s.GetIntNoErr("flow_export"))
 			}
 			file.GetDb().UpdateTask(t)
-			server.StopServer(t.Id)
-			server.StartTask(t.Id)
+			if wasRunning {
+				server.StopServer(t.Id)
+				server.StartTask(t.Id)
+			}
 		}
 		s.AjaxOk("modified success")
 	}
