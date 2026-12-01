@@ -9,6 +9,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -16,3 +17,10 @@ jobs:
           go-version: '1.24.9'
       - run: bash scripts/test-cli.sh
       - run: bash build.assets.sh linux_amd64
+  # Separate job so a script regression is reported on its own and can be re-run in seconds.
+  release-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/test-release-scripts.sh
