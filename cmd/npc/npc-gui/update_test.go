@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ehang.io/nps/lib/version"
 )
@@ -258,5 +259,59 @@ func TestGUIUpdaterVersionAndPlatform(testHandle *testing.T) {
 				testHandle.Fatalf("unexpected release info: %#v", info)
 			}
 		})
+	}
+}
+
+func TestRemoveUpdateBackup(testHandle *testing.T) {
+	root := testHandle.TempDir()
+	executable := filepath.Join(root, "npc-gui.exe")
+	backup := executable + ".old"
+	neighbour := filepath.Join(root, "other.old")
+	for _, name := range []string{executable, backup, neighbour} {
+		if err := os.WriteFile(name, []byte("data"), 0o600); err != nil {
+			testHandle.Fatal(err)
+		}
+	}
+	if err := removeUpdateBackup(executable, 1, 0); err != nil {
+		testHandle.Fatal(err)
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		testHandle.Fatalf("backup of the running executable was kept: %v", err)
+	}
+	for _, name := range []string{executable, neighbour} {
+		if _, err := os.Stat(name); err != nil {
+			testHandle.Fatalf("unrelated file removed: %v", err)
+		}
+	}
+	if err := removeUpdateBackup(executable, 1, 0); err != nil {
+		testHandle.Fatalf("missing backup must not be an error: %v", err)
+	}
+}
+
+func TestRemoveUpdateBackupRetriesWhileLocked(testHandle *testing.T) {
+	root := testHandle.TempDir()
+	executable := filepath.Join(root, "npc-gui.exe")
+	backup := executable + ".old"
+	// A non-empty directory cannot be removed, which stands in for the sharing violation
+	// Windows reports while the previous process is still exiting.
+	if err := os.MkdirAll(backup, 0o700); err != nil {
+		testHandle.Fatal(err)
+	}
+	blocker := filepath.Join(backup, "blocker")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		testHandle.Fatal(err)
+	}
+	if err := removeUpdateBackup(executable, 2, time.Millisecond); err == nil {
+		testHandle.Fatal("permanently locked backup must be reported")
+	}
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		_ = os.Remove(blocker)
+	}()
+	if err := removeUpdateBackup(executable, 100, 10*time.Millisecond); err != nil {
+		testHandle.Fatalf("backup not removed after the lock cleared: %v", err)
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		testHandle.Fatalf("backup still present: %v", err)
 	}
 }

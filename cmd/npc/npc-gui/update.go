@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -26,6 +27,8 @@ const (
 	updateRepo     = version.Repository
 	updateAPIURL   = "https://api.github.com/repos/" + updateRepo + "/releases/latest"
 	updateDownBase = "https://github.com/" + updateRepo + "/releases/download"
+
+	updateBackupSuffix = ".old"
 )
 
 // UpdateInfo 版本检查结果，供前端展示
@@ -350,6 +353,32 @@ func guiExeExt() string {
 	return ""
 }
 
+// removeUpdateBackup deletes the "<exe>.old" an in-place update leaves behind. Right after RestartApp
+// the previous process can still hold that file open on Windows, so a failed removal is retried.
+func removeUpdateBackup(exePath string, attempts int, delay time.Duration) error {
+	backup := exePath + updateBackupSuffix
+	var err error
+	for attempt := 0; attempt < attempts; attempt++ {
+		if attempt > 0 {
+			time.Sleep(delay)
+		}
+		if err = os.Remove(backup); err == nil || errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+	}
+	return err
+}
+
+func cleanupUpdateBackup() {
+	exePath, err := getExecutablePath()
+	if err != nil {
+		return
+	}
+	if err := removeUpdateBackup(exePath, 15, time.Second); err != nil {
+		slog.Warn("清理旧版本备份失败", "err", err)
+	}
+}
+
 // replaceExecutableFile 用新文件替换正在运行的可执行文件。
 // Windows 下运行中的 exe 不能直接覆盖，先改名备份再替换。
 func replaceExecutableFile(srcBin, destBin string) error {
@@ -366,7 +395,7 @@ func replaceExecutableFile(srcBin, destBin string) error {
 
 	// 将当前程序改名为 .old 备份（Windows 上运行中的文件允许改名）
 	if _, err := os.Stat(destBin); err == nil {
-		bak := destBin + ".old"
+		bak := destBin + updateBackupSuffix
 		_ = os.Remove(bak)
 		if err := os.Rename(destBin, bak); err != nil {
 			return fmt.Errorf("无法备份当前程序 %s: %w", destBin, err)
@@ -377,7 +406,7 @@ func replaceExecutableFile(srcBin, destBin string) error {
 	if err := os.Rename(srcBin, destBin); err != nil {
 		if _, copyErr := copyFileForUpdate(srcBin, destBin); copyErr != nil {
 			// 尽力恢复旧程序
-			bak := destBin + ".old"
+			bak := destBin + updateBackupSuffix
 			if _, statErr := os.Stat(bak); statErr == nil {
 				_ = os.Rename(bak, destBin)
 			}

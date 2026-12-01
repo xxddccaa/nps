@@ -67,6 +67,8 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	// 初始化日志系统：应用日志走 slog，客户端日志走内存缓冲 + JSON 文件
 	initAppLogger()
 
+	go cleanupUpdateBackup()
+
 	// 同步开机启动状态：检查配置与实际注册表是否一致
 	go func() {
 		store, err := loadPersistentStore()
