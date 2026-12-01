@@ -151,7 +151,7 @@ func newSecurityEnv(t *testing.T, opts securityOptions) *securityEnv {
 		// An admin-created tunnel that dials from the nps host: the control that
 		// shows the LocalProxy path really reaches e.internalAddr.
 		tunnel(3, secAliceID, "tcp", e.aliceLocal, map[string]any{"TargetStr": e.internalAddr, "LocalProxy": true}, nil),
-		map[string]any{"Id": 4, "Client": ref(secAliceID), "Mode": "secret", "Password": secAliceSecretPassword, "Status": true, "Flow": map[string]any{}, "Target": map[string]any{"TargetStr": e.echoAddr}})
+		map[string]any{"Id": 4, "Client": ref(secAliceID), "Mode": "secret", "Port": 0, "Password": secAliceSecretPassword, "Status": true, "Flow": map[string]any{}, "Target": map[string]any{"TargetStr": e.echoAddr}})
 	writeRecords(t, filepath.Join(conf, "hosts.json"),
 		host(1, secAliceID, secAliceHost, aliceHTTP), host(2, secBobID, secBobHost, bobHTTP))
 

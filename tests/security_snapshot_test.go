@@ -228,7 +228,7 @@ func (e *securityEnv) assertIntact(t *testing.T, after string) {
 	}
 	// Temporary (NoStore) records must never reach the data files.
 	if got, want := e.persistedIdentity(t), e.persisted; !reflect.DeepEqual(got, want) {
-		t.Fatalf("data files changed after %s:\n  before: %q\n  after:  %q", after, want, got)
+		t.Fatalf("data files changed after %s:%s", after, listDiff(want, got))
 	}
 	if err := e.checkAliceServices(); err != nil {
 		t.Fatalf("alice's services broke after %s: %v", after, err)
@@ -310,4 +310,23 @@ func knownDefect(t *testing.T, format string, args ...any) {
 		t.Fatal(msg)
 	}
 	t.Skip(msg)
+}
+
+func listDiff(want, got []string) string {
+	count := map[string]int{}
+	for _, v := range want {
+		count[v]--
+	}
+	for _, v := range got {
+		count[v]++
+	}
+	var b strings.Builder
+	for k, n := range count {
+		if n < 0 {
+			fmt.Fprintf(&b, "\n  removed: %s", k)
+		} else if n > 0 {
+			fmt.Fprintf(&b, "\n  added:   %s", k)
+		}
+	}
+	return b.String()
 }
