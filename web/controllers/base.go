@@ -40,13 +40,23 @@ func (s *BaseController) Prepare() {
 		configKey = crypt.GetRandomString(64)
 	}
 	timeNowUnix := time.Now().Unix()
-	if !(md5Key != "" && (math.Abs(float64(timeNowUnix-int64(timestamp))) <= 20) && (crypt.Md5(configKey+strconv.Itoa(timestamp)) == md5Key)) {
+	apiAuth := md5Key != "" && (math.Abs(float64(timeNowUnix-int64(timestamp))) <= 20) && (crypt.Md5(configKey+strconv.Itoa(timestamp)) == md5Key)
+	if !apiAuth {
 		if s.GetSession("auth") != true {
 			s.Redirect(beego.AppConfig.String("web_base_url")+"/login/index", 302)
+		} else if !s.sameSiteRequest() {
+			s.Ctx.ResponseWriter.WriteHeader(http.StatusForbidden)
+			s.StopRun()
+			return
 		}
 	} else {
 		s.SetSession("isAdmin", true)
 		s.Data["isAdmin"] = true
+	}
+	if (apiAuth || s.GetSession("auth") == true) && s.Ctx.Request.Method == http.MethodGet && mutatingActions[s.controllerName+"/"+s.actionName] {
+		s.Ctx.ResponseWriter.WriteHeader(http.StatusMethodNotAllowed)
+		s.StopRun()
+		return
 	}
 	if s.GetSession("isAdmin") != nil && !s.GetSession("isAdmin").(bool) {
 		// The session outlives the account: re-check that the client still
@@ -135,6 +145,27 @@ func (s *BaseController) error() {
 	s.Data["web_base_url"] = beego.AppConfig.String("web_base_url")
 	s.Layout = "public/layout.html"
 	s.TplName = "public/error.html"
+}
+
+// mutatingActions only change state; their GET form would let a link or an
+// image on another site trigger them.
+var mutatingActions = map[string]bool{
+	"client/del": true, "client/changestatus": true,
+	"index/del": true, "index/stop": true, "index/start": true, "index/copy": true,
+	"index/delhost": true, "index/hoststop": true, "index/hoststart": true,
+	"global/save": true,
+}
+
+// sameSiteRequest guards cookie-authenticated writes against CSRF. The admin
+// UI posts through jQuery, which adds X-Requested-With; a cross-site form
+// cannot set custom headers, and a cross-site XHR carrying one fails the CORS
+// preflight. Unlike an Origin/Host comparison this survives reverse proxies.
+func (s *BaseController) sameSiteRequest() bool {
+	switch s.Ctx.Request.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+	return s.Ctx.Input.Header("X-Requested-With") == "XMLHttpRequest"
 }
 
 // isAdmin reports whether the session belongs to the administrator.
