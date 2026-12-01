@@ -135,6 +135,24 @@
 
 })(jQuery);
 
+$(document).off('ajaxError.npsSession').on('ajaxError.npsSession', function (event, xhr) {
+    if (xhr.status !== 401) return;
+    var response = xhr.responseJSON;
+    if (!response && xhr.responseText) {
+        try {
+            response = JSON.parse(xhr.responseText);
+        } catch (parseError) {
+            response = null;
+        }
+    }
+    var loginUrl = response && typeof response.login_url === 'string' ? response.login_url : '';
+    if (!loginUrl) {
+        var baseUrl = (window.nps && window.nps.web_base_url) || '';
+        loginUrl = baseUrl.replace(/\/+$/, '') + '/login/index';
+    }
+    window.location.href = loginUrl;
+});
+
 $(document).ready(function () {
 	$('body').cloudLang();
 	$('body').on('click','li[lang]',function(){

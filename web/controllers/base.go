@@ -45,7 +45,8 @@ func (s *BaseController) Prepare() {
 	apiAuth := md5Key != "" && (math.Abs(float64(timeNowUnix-int64(timestamp))) <= 20) && (crypt.Md5(configKey+strconv.Itoa(timestamp)) == md5Key)
 	if !apiAuth {
 		if s.GetSession("auth") != true {
-			s.Redirect(beego.AppConfig.String("web_base_url")+"/login/index", 302)
+			s.loginRequired()
+			return
 		} else if !s.sameSiteRequest() {
 			s.Ctx.ResponseWriter.WriteHeader(http.StatusForbidden)
 			s.StopRun()
@@ -75,8 +76,7 @@ func (s *BaseController) Prepare() {
 		if cl, err := file.GetDb().GetClient(s.GetSession("clientId").(int)); err != nil || !cl.Status {
 			s.DestroySession()
 			secureSessionCookies(s.Ctx.ResponseWriter.Header())
-			s.Redirect(beego.AppConfig.String("web_base_url")+"/login/index", 302)
-			s.StopRun()
+			s.loginRequired()
 			return
 		}
 		s.Ctx.Input.SetData("client_id", s.GetSession("clientId").(int))
@@ -101,6 +101,21 @@ func (s *BaseController) Prepare() {
 	if httpPort != "80" && globalSettings.ShowHttpProxyPort {
 		s.Data["http_proxy_port"] = ":" + httpPort
 	}
+}
+
+func (s *BaseController) loginRequired() {
+	loginURL := strings.TrimRight(beego.AppConfig.String("web_base_url"), "/") + "/login/index"
+	if !strings.HasPrefix(loginURL, "/") {
+		loginURL = "/" + loginURL
+	}
+	if s.Ctx.Input.IsAjax() {
+		s.Ctx.Output.SetStatus(http.StatusUnauthorized)
+		s.Data["json"] = map[string]interface{}{"status": 0, "msg": "session expired", "login_url": loginURL}
+		s.ServeJSON()
+	} else {
+		s.Redirect(loginURL, http.StatusFound)
+	}
+	s.StopRun()
 }
 
 // 加载模板
