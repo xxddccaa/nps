@@ -98,31 +98,6 @@ func TestShortcutsPreserveSettingsAndStates(testHandle *testing.T) {
 	}
 }
 
-func TestGuiSettingsExistingFalseDefaults(testHandle *testing.T) {
-	storagePath := isolateGUIStorage(testHandle)
-	app := &App{}
-	settings, err := app.GetGuiSettings()
-	if err != nil {
-		testHandle.Fatal(err)
-	}
-	wantDefaults := GuiSettings{StartupEnabled: true, RememberClientState: true, LogDir: filepath.Join(filepath.Dir(storagePath), "logs"), ThemeMode: "auto"}
-	if !reflect.DeepEqual(settings, wantDefaults) {
-		testHandle.Fatalf("unexpected missing-file defaults: %#v", settings)
-	}
-	store := PersistentStore{Shortcuts: []ShortClient{}, Settings: GuiSettings{LogDir: "/custom/logs", ThemeMode: "dark"}}
-	seedStore(testHandle, store)
-	settings, err = app.GetGuiSettings()
-	if err != nil {
-		testHandle.Fatal(err)
-	}
-	want := store.Settings
-	want.StartupEnabled = true
-	want.RememberClientState = true
-	if !reflect.DeepEqual(settings, want) {
-		testHandle.Fatalf("unexpected existing false/false behavior: %#v, want %#v", settings, want)
-	}
-}
-
 func TestGetShortcutsServesFromMemory(testHandle *testing.T) {
 	storagePath := isolateGUIStorage(testHandle)
 	if err := os.MkdirAll(filepath.Dir(storagePath), 0o700); err != nil {

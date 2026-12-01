@@ -589,7 +589,9 @@ export default {
         showMessage('设置已保存', 'success')
       } catch (e) {
         console.error('保存设置失败', e)
-        showMessage('保存设置失败', 'error')
+        showMessage('保存设置失败: ' + extractErrorMessage(e), 'error')
+        // 开机启动等设置可能只部分生效，重新读取以显示真实状态
+        await loadSettings()
       }
     }
 

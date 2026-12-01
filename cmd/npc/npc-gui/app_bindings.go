@@ -50,26 +50,8 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 
 	go cleanupUpdateBackup()
 
-	// 同步开机启动状态：检查配置与实际注册表是否一致
-	go func() {
-		store, err := loadPersistentStore()
-		if err == nil {
-			actualEnabled := isStartupEnabled()
-			if store.Settings.StartupEnabled && !actualEnabled {
-				// 配置说启用，但实际未启用，则启用之
-				slog.Info("同步开机启动状态：启用")
-				if err := enableStartup(); err != nil {
-					slog.Error("同步开机启动失败", "err", err)
-				}
-			} else if !store.Settings.StartupEnabled && actualEnabled {
-				// 配置说禁用，但实际已启用，则禁用之
-				slog.Info("同步开机启动状态：禁用")
-				if err := disableStartup(); err != nil {
-					slog.Error("同步开机启动失败", "err", err)
-				}
-			}
-		}
-	}()
+	// Synchronous so the settings page never reads the autostart state before it was reconciled.
+	syncStartupState()
 
 	a.startTray()
 	return nil
@@ -120,70 +102,42 @@ func getClientLogFilePath(vkey string) string {
 	return filepath.Join(logsDir, fmt.Sprintf("npc-client-%s.log", vkey))
 }
 
-// 以下为对 settings 与 clientStates 的访问方法（供前端调用）
+// GetGuiSettings 返回生效的设置；开机启动开关以系统实际状态为准
 func (a *App) GetGuiSettings() (GuiSettings, error) {
 	store, err := loadPersistentStore()
 	if err != nil {
-		// 返回默认值
-		return GuiSettings{StartupEnabled: true, RememberClientState: true, LogDir: getLogsPath(), ThemeMode: "auto"}, nil
+		store = PersistentStore{}
 	}
-	// 合并默认值
-	s := store.Settings
-	// 如果 LogDir 为空，使用默认路径
-	if s.LogDir == "" {
-		s.LogDir = getLogsPath()
-	}
-	// 如果 ThemeMode 为空，使用默认值 "auto"
-	if s.ThemeMode == "" {
-		s.ThemeMode = "auto"
-	}
-	// 检测是否为首次使用（配置为空），如果是则使用默认值 true
-	// 注意：这里无法区分用户主动设置为 false 还是从未设置过，所以采用保守策略
-	// 只有当配置文件存在但 Settings 字段完全为空时才认为是首次使用
-	isFirstTime := !s.StartupEnabled && !s.RememberClientState
-	if isFirstTime {
-		// 首次使用，设置为默认值 true
-		s.StartupEnabled = true
-		s.RememberClientState = true
-	}
-	return s, nil
+	settings := effectiveSettings(store)
+	settings.StartupEnabled = startupEnabled()
+	return settings, nil
 }
 
+// SaveGuiSettings 保存设置。开机启动变更先应用到系统，失败时保存系统的真实状态并返回错误。
 func (a *App) SaveGuiSettings(s GuiSettings) error {
-	var oldStartupEnabled bool
-	_ = updatePersistentStore(func(store *PersistentStore) error {
-		// 保存之前检查开机启动设置是否有变化
-		oldStartupEnabled = store.Settings.StartupEnabled
+	s.ThemeMode = normalizeThemeMode(s.ThemeMode)
+	var startupErr error
+	if actual := startupEnabled(); s.StartupEnabled != actual {
+		if startupErr = applyStartupChoice(s.StartupEnabled); startupErr != nil {
+			slog.Error("应用开机启动设置失败", "err", startupErr)
+			s.StartupEnabled = actual
+		}
+	}
+	if err := updatePersistentStore(func(store *PersistentStore) error {
 		previousLogDir := store.Settings.LogDir
 		store.Settings = s
-		// 如果 LogDir 为空，沿用旧值或默认目录
 		if store.Settings.LogDir == "" {
 			store.Settings.LogDir = previousLogDir
 		}
 		if store.Settings.LogDir == "" {
 			store.Settings.LogDir = defaultLogDir()
 		}
+		store.SettingsSaved = true
 		return nil
-	})
-
-	// 如果开机启动设置发生变化，应用到系统
-	if oldStartupEnabled != s.StartupEnabled {
-		if s.StartupEnabled {
-			if err := enableStartup(); err != nil {
-				slog.Error("启用开机启动失败", "err", err)
-				return fmt.Errorf("启用开机启动失败: %v", err)
-			}
-			slog.Info("已启用开机启动")
-		} else {
-			if err := disableStartup(); err != nil {
-				slog.Error("禁用开机启动失败", "err", err)
-				return fmt.Errorf("禁用开机启动失败: %v", err)
-			}
-			slog.Info("已禁用开机启动")
-		}
+	}); err != nil {
+		return err
 	}
-
-	return nil
+	return startupErr
 }
 
 func (a *App) GetClientStates() (map[string]string, error) {
@@ -370,19 +324,4 @@ func getExecutablePath() (string, error) {
 		return "", err
 	}
 	return exePath, nil
-}
-
-// enableStartup 启用开机启动（跨平台）
-func enableStartup() error {
-	return enableStartupImpl()
-}
-
-// disableStartup 禁用开机启动（跨平台）
-func disableStartup() error {
-	return disableStartupImpl()
-}
-
-// isStartupEnabled 检查是否已启用开机启动（跨平台）
-func isStartupEnabled() bool {
-	return isStartupEnabledImpl()
 }

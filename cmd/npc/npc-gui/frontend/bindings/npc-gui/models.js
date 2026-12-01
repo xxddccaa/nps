@@ -167,7 +167,7 @@ export class ShortClient {
         }
         if (!("status" in $$source)) {
             /**
-             * 连接状态: "stopped", "connecting", "connected"
+             * 连接状态: stopped, connecting, connected, auth_failed, network_failed
              * @member
              * @type {string}
              */

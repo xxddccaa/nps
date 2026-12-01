@@ -90,7 +90,7 @@ export function GetDefaultLogDir() {
 }
 
 /**
- * 以下为对 settings 与 clientStates 的访问方法（供前端调用）
+ * GetGuiSettings 返回生效的设置；开机启动开关以系统实际状态为准
  * @returns {$CancellablePromise<$models.GuiSettings>}
  */
 export function GetGuiSettings() {
@@ -135,6 +135,7 @@ export function SaveClientStates(m) {
 }
 
 /**
+ * SaveGuiSettings 保存设置。开机启动变更先应用到系统，失败时保存系统的真实状态并返回错误。
  * @param {$models.GuiSettings} s
  * @returns {$CancellablePromise<void>}
  */

@@ -21,6 +21,9 @@ type PersistentStore struct {
 	Shortcuts    []ShortClient     `json:"shortcuts"`
 	Settings     GuiSettings       `json:"settings,omitempty"`
 	ClientStates map[string]string `json:"clientStates,omitempty"`
+	// SettingsSaved is set once the settings were applied or chosen, so a stored all-false
+	// settings block is no longer mistaken for "never configured".
+	SettingsSaved bool `json:"settingsSaved,omitempty"`
 }
 
 // storeCache keeps the parsed file in memory: the UI poll and the tray tooltip read the shortcut list

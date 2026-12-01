@@ -11,6 +11,7 @@ vi.mock('../bindings/npc-gui/index.js', () => ({
     GetDefaultLogDir: vi.fn().mockResolvedValue('/default/logs'),
     GetAppVersion: vi.fn().mockResolvedValue('test-version'),
     GetClientStates: vi.fn().mockResolvedValue({}),
+    SaveGuiSettings: vi.fn().mockResolvedValue(undefined),
     CheckForUpdate: vi.fn().mockResolvedValue({ updateAvailable: false }),
     AddShortcutFromBase64: vi.fn().mockResolvedValue(undefined),
     AddShortcut: vi.fn().mockResolvedValue(undefined),
@@ -58,6 +59,30 @@ describe('App helper integration', () => {
     expect(wrapper.vm.getClientId('server', 'secret')).toBe('server|secret')
     expect(wrapper.text()).toContain('test')
     expect(AppAPI.ToggleClient).not.toHaveBeenCalled()
+  })
+
+  it('saves both switches as chosen and shows the saved state', async () => {
+    wrapper = mount(App)
+    await flushPromises()
+    wrapper.vm.startupEnabled = false
+    wrapper.vm.rememberClientState = false
+    await wrapper.vm.saveSettings()
+    expect(AppAPI.SaveGuiSettings).toHaveBeenCalledWith({ startupEnabled: false, rememberClientState: false, logDir: '/test/logs', themeMode: 'light' })
+    expect(wrapper.vm.message.text).toBe('设置已保存')
+  })
+
+  it('reloads the real settings and reports the reason when saving fails', async () => {
+    wrapper = mount(App)
+    await flushPromises()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    AppAPI.SaveGuiSettings.mockRejectedValueOnce(new Error('启用开机启动失败: 注册表被拒绝'))
+    AppAPI.GetGuiSettings.mockResolvedValueOnce({ startupEnabled: false, rememberClientState: true, logDir: '/test/logs', themeMode: 'light' })
+    wrapper.vm.startupEnabled = true
+    await wrapper.vm.saveSettings()
+    await flushPromises()
+    expect(wrapper.vm.message.text).toBe('保存设置失败: 启用开机启动失败: 注册表被拒绝')
+    expect(wrapper.vm.startupEnabled).toBe(false)
+    errorSpy.mockRestore()
   })
 
   it('forwards trimmed commands using the existing length-only screening', async () => {
