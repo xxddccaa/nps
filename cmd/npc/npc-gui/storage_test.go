@@ -31,6 +31,8 @@ func resetStoreCache() {
 	storeCache.loaded = false
 	storeCache.store = PersistentStore{}
 	storeCache.path = ""
+	storeCache.recovered = false
+	storeCache.notice = ""
 	storeCache.Unlock()
 }
 
