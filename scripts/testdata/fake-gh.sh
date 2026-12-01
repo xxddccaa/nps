@@ -30,6 +30,10 @@ shift 2
 
 case "$group $action" in
   "release view")
+    if [[ -f $state/fail_next_view ]]; then
+      rm "$state/fail_next_view"
+      exit 1
+    fi
     [[ -f $state/exists ]] || exit 1
     field=""
     previous=""

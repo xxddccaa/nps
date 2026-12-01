@@ -31,9 +31,15 @@ bash scripts/verify-assets.sh
 # checks it against SHA256SUMS, so both names are part of the release contract.
 expected_assets=38
 
-if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-  [[ $(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft) == true ]] ||
+require_draft() {
+  local draft
+  draft=$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft) || fail "cannot confirm $tag is a draft"
+  [[ $draft == true ]] ||
     fail "release $tag is already published; refusing to modify it. Publish a new version instead"
+}
+
+if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+  require_draft
 fi
 
 if ! git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
@@ -49,6 +55,7 @@ if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   gh release create "$tag" --repo "$repo" --verify-tag --draft --title "NPS/NPC $tag" --notes-file RELEASE_NOTES.md
 fi
 
+require_draft
 gh release upload "$tag" --repo "$repo" dist/*_client.tar.gz dist/*_server.tar.gz dist/npc-gui-*.zip dist/BUILDINFO.txt dist/SHA256SUMS --clobber
 
 verify_dir=$(mktemp -d)

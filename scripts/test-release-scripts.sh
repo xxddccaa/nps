@@ -528,7 +528,7 @@ test_publish_refuses_to_touch_an_already_published_release() {
   assert_fails
   assert_contains "already published"
   [[ $(sha256sum ghstate/assets/SHA256SUMS) == "$before" ]] || die "a published release was modified"
-  if calls | grep -q 'release upload'; then die "upload was attempted on a published release"; fi
+  if calls | grep -Eq '^push |release upload'; then die "a write was attempted on a published release"; fi
 }
 
 test_publish_refuses_a_release_holding_a_stray_asset() {
@@ -541,6 +541,15 @@ test_publish_refuses_a_release_holding_a_stray_asset() {
   assert_fails
   assert_contains "39 assets"
   [[ ! -f ghstate/published ]] || die "a release with a stray asset was published"
+}
+
+test_publish_rechecks_draft_after_transient_lookup_failure() {
+  prepare_publish
+  touch ghstate/exists ghstate/published ghstate/fail_next_view
+  run publish repo "v$version"
+  assert_fails
+  assert_contains 'already published'
+  if calls | grep -q 'release upload'; then die 'uploaded to a public release'; fi
 }
 
 test_publish_does_not_hide_a_failed_tag_push() {
