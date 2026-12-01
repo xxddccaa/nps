@@ -330,3 +330,14 @@ func listDiff(want, got []string) string {
 	}
 	return b.String()
 }
+
+// tunnelsOfVkey lists the tunnels of the client holding vkey; a client that no
+// longer exists has none.
+func (s *securitySnapshot) tunnelsOfVkey(vkey string) []map[string]any {
+	c := s.clientByVkey(vkey)
+	if c == nil {
+		return nil
+	}
+	id, _ := c["Id"].(float64)
+	return s.tunnelsOf(int(id))
+}
