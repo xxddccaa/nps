@@ -52,7 +52,7 @@ one; it never skips the GUI silently.
 | Go | go1.25.6 | The GUI module requires Go 1.25+. The script selects it through GOTOOLCHAIN for GUI steps only, so a 1.24.9 or newer local Go is enough; the toolchain is downloaded on first use. |
 | node | 22 or newer | CI uses 22; 25 was used locally. |
 | yarn | 1.22.22 | Classic yarn from corepack or on PATH; if absent, the script runs `npx --yes yarn@1.22.22`. |
-| wails3 | v3.0.0-beta.12 | Must equal the version in cmd/npc/npc-gui/go.mod. A matching wails3 on PATH is used; otherwise the script runs `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.12` into dist/.tools, which needs Go proxy access. |
+| wails3 | v3.0.0-beta.12 | Must equal the version in cmd/npc/npc-gui/go.mod. A matching wails3 on PATH is used; otherwise the script runs `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.12` into dist/.tools, which needs Go proxy access. On Linux that compiles the CLI against GTK4 and WebKitGTK through cgo, so `pkg-config`, `libgtk-4-dev` and `libwebkitgtk-6.0-dev` (Ubuntu 24.04 names) must be installed; macOS needs nothing extra. The Windows package itself is still built with CGO disabled. |
 | zip, unzip, file | any | zip packs the archive; unzip and file are used by scripts/verify-assets.sh. |
 
 ```bash

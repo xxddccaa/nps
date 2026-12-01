@@ -22,6 +22,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # build.assets.sh compiles the wails3 CLI for this Linux host, and that package links GTK4 and
+      # WebKitGTK through cgo. The Windows GUI itself is cross-compiled with CGO disabled.
+      - name: Install wails3 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       # Same script as the release build, so CI breaks when the release packaging would.
       - run: bash build.assets.sh gui_windows_amd64
       - run: bash build.assets.sh gui_windows_arm64
