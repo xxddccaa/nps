@@ -129,7 +129,7 @@
                     <div class="form-group form-actions">
                         <div class="col-sm-4 col-sm-offset-2">
                             <button class="btn btn-success" type="button"
-                                    onclick="submitform('edit', '{{.web_base_url}}/index/edit', $('form').serializeArray())">
+                                    onclick="submitform('edit', '{{.web_base_url}}/index/edit', $('form').serializeArray(), '{{.web_base_url}}/index/' + ($('#type').val() || 'tcp'), this)">
                                 <i class="fa fa-fw fa-lg fa-check-circle"></i> <span langtag="word-save"></span>
 
                             </button>

@@ -131,7 +131,7 @@
                     <div class="form-group form-actions">
                         <div class="col-sm-4 col-sm-offset-2">
                             <button class="btn btn-success" type="button"
-                                    onclick="submitform('add', '{{.web_base_url}}/index/add', $('form').serializeArray())">
+                                    onclick="submitform('add', '{{.web_base_url}}/index/add', $('form').serializeArray(), '{{.web_base_url}}/index/' + ($('#type').val() || 'tcp'), this)">
                                 <i class="fa fa-fw fa-lg fa-check-circle"></i> <span langtag="word-add"></span>
                             </button>
                         </div>

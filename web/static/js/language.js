@@ -167,7 +167,6 @@ $(document).ready(function () {
 var languages = {};
 var charts = {};
 var chartdatas = {};
-var postsubmit;
 
 function langreply(langstr) {
     if (!languages || !languages['content'] || !languages['content']['reply']) return langstr;
@@ -195,65 +194,58 @@ function validateRequiredFields(formSelector) {
         var requiredMsg = languages['content']['info-requiredfields'];
         msg = requiredMsg[languages['current']] || requiredMsg[languages['default']] || msg;
     }
-    alert(msg);
+    toastr.error(msg);
     $invalid.first().focus();
     return false;
 }
 
 var nps_submitting = false;
 var nps_batch_submitting = false;
-function submitform(action, url, postdata) {
+function submitform(action, url, postdata, returnURL, button) {
     if (nps_submitting) return;
+    var listOperation = ['start', 'stop', 'delete', 'copy'].indexOf(action) !== -1;
+    if (!listOperation && ['add', 'edit', 'global'].indexOf(action) === -1) return;
     if ((action === 'add' || action === 'edit') && !validateRequiredFields('form')) return;
-    postsubmit = false;
-    switch (action) {
-        case 'start':
-        case 'stop':
-        case 'delete':
-		case 'copy':
-            var confirmObj = (languages && languages['content'] && languages['content']['confirm']) ? languages['content']['confirm'][action] : null;
-            var confirmMsg = (confirmObj && (confirmObj[languages['current']] || confirmObj[languages['default']])) || ('Are you sure you want to ' + action + ' it?');
-            if (! confirm(confirmMsg)) return;
-            postsubmit = true;
-        case 'add':
-        case 'edit':
-            nps_submitting = true;
-            $.ajax({
-                type: "POST",
-                url: url,
-                data: postdata,
-                success: function (res) {
-                    alert(langreply(res.msg));
-                    if (res.status) {
-                        if (postsubmit) {
-							document.location.reload();
-						}else{
-							window.location.href= document.referrer
-						}
-                    }
-                },
-                complete: function () {
-                    nps_submitting = false;
-                }
-            });
-			return;
-		case 'global':
-			nps_submitting = true;
-			$.ajax({
-				type: "POST",
-				url: url,
-				data: postdata,
-				success: function (res) {
-					alert(langreply(res.msg));
-					if (res.status) {
-						document.location.reload();
-					}
-				},
-				complete: function () {
-					nps_submitting = false;
-				}
-			});
+    if (listOperation) {
+        var confirmObj = (languages && languages['content'] && languages['content']['confirm']) ? languages['content']['confirm'][action] : null;
+        var confirmMsg = (confirmObj && (confirmObj[languages['current']] || confirmObj[languages['default']])) || ('Are you sure you want to ' + action + ' it?');
+        if (!confirm(confirmMsg)) return;
     }
+    var control = $(button || document.activeElement).filter('button, a, input[type="submit"], input[type="button"]');
+    var wasDisabled = control.prop('disabled') || false;
+    nps_submitting = true;
+    control.prop('disabled', true).addClass('disabled').attr('aria-busy', 'true');
+    control.prepend('<i class="fa fa-spinner fa-spin mr-1" data-nps-loading="true" aria-hidden="true"></i>');
+    $.ajax({
+        type: 'POST',
+        url: url,
+        data: postdata,
+        dataType: 'json',
+        success: function (response) {
+            if (!response || !response.status) {
+                toastr.error(langreply(response && response.msg || 'Operation failed'));
+                return;
+            }
+            toastr.success(langreply(response.msg || 'Saved successfully'));
+            if (listOperation) {
+                if ($('#table').length) $('#table').bootstrapTable('refresh');
+            } else if (action !== 'global') {
+                var baseUrl = (window.nps && window.nps.web_base_url || '').replace(/\/+$/, '');
+                var fallbackURL = baseUrl + (url.indexOf('/client/') !== -1 ? '/client/list'
+                    : url.indexOf('host') !== -1 ? '/index/hostlist' : '/index/all');
+                window.location.href = returnURL || fallbackURL;
+            }
+        },
+        error: function (xhr) {
+            if (xhr.status === 401) return;
+            toastr.error(langreply(xhr.responseJSON && xhr.responseJSON.msg || 'Request failed'));
+        },
+        complete: function () {
+            nps_submitting = false;
+            control.prop('disabled', wasDisabled).removeClass('disabled').removeAttr('aria-busy');
+            control.find('[data-nps-loading]').remove();
+        }
+    });
 }
 
 function changeunit(limit) {
