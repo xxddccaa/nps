@@ -182,7 +182,7 @@
           <div class="logs-toolbar">
             <select v-model="selectedClientId" class="select logs-select">
               <option value="">全部客户端</option>
-              <option v-for="client in clients" :key="`${client.addr}|${client.key}`" :value="`${client.addr}|${client.key}`">
+              <option v-for="client in clients" :key="getClientId(client.addr, client.key)" :value="getClientId(client.addr, client.key)">
                 {{ client.name }} ({{ client.addr }})
               </option>
             </select>
@@ -377,6 +377,9 @@
 import { ref, onMounted, computed, watch, nextTick } from 'vue'
 // 直接导入 Wails 生成的 API 绑定
 import { App as AppAPI } from '../bindings/npc-gui/index.js'
+import { getClientId, parseShortcutCommand, shouldRestoreClient, shouldRestoreClientStates, validateManualShortcut } from './lib/clients.js'
+import { mergeLogs } from './lib/logs.js'
+import { normalizeSettings } from './lib/settings.js'
 
 export default {
   name: 'App',
@@ -507,11 +510,11 @@ export default {
     const loadSettings = async () => {
       try {
         if (typeof GetGuiSettings === 'function') {
-          const s = await GetGuiSettings()
-          startupEnabled.value = typeof s.startupEnabled === 'boolean' ? s.startupEnabled : true
-          rememberClientState.value = typeof s.rememberClientState === 'boolean' ? s.rememberClientState : true
-          logDir.value = typeof s.logDir === 'string' && s.logDir ? s.logDir : await detectDefaultLogDir()
-          themeMode.value = typeof s.themeMode === 'string' && ['auto', 'light', 'dark'].includes(s.themeMode) ? s.themeMode : 'auto'
+          const settings = normalizeSettings(await GetGuiSettings())
+          startupEnabled.value = settings.startupEnabled
+          rememberClientState.value = settings.rememberClientState
+          logDir.value = settings.logDir || await detectDefaultLogDir()
+          themeMode.value = settings.themeMode
           return
         }
       } catch (e) {
@@ -522,11 +525,11 @@ export default {
       try {
         const raw = localStorage.getItem(SETTINGS_KEY)
         if (raw) {
-          const s = JSON.parse(raw)
-          startupEnabled.value = typeof s.startupEnabled === 'boolean' ? s.startupEnabled : true
-          rememberClientState.value = typeof s.rememberClientState === 'boolean' ? s.rememberClientState : true
-          logDir.value = typeof s.logDir === 'string' && s.logDir ? s.logDir : await detectDefaultLogDir()
-          themeMode.value = typeof s.themeMode === 'string' && ['auto', 'light', 'dark'].includes(s.themeMode) ? s.themeMode : 'auto'
+          const settings = normalizeSettings(JSON.parse(raw))
+          startupEnabled.value = settings.startupEnabled
+          rememberClientState.value = settings.rememberClientState
+          logDir.value = settings.logDir || await detectDefaultLogDir()
+          themeMode.value = settings.themeMode
         } else {
           // defaults
           startupEnabled.value = true
@@ -571,7 +574,7 @@ export default {
         if (rememberClientState.value) {
           const map = {}
           clients.value.forEach(c => {
-            const id = `${c.addr}|${c.key}`
+            const id = getClientId(c.addr, c.key)
             map[id] = c.status || 'stopped'
           })
           if (typeof SaveClientStates === 'function') {
@@ -705,7 +708,7 @@ export default {
         clients.value = result || []
 
         // 只在首次加载时恢复客户端状态，避免后续刷新时重复恢复
-        if (!hasRestoredClientStates && rememberClientState.value) {
+        if (shouldRestoreClientStates(hasRestoredClientStates, rememberClientState.value)) {
           hasRestoredClientStates = true
           console.log('首次加载，尝试恢复客户端状态...')
 
@@ -727,8 +730,8 @@ export default {
 
             if (map) {
               for (const c of clients.value) {
-                const id = `${c.addr}|${c.key}`
-                if (map[id] === 'connected' && c.status !== 'connected') {
+                const id = getClientId(c.addr, c.key)
+                if (shouldRestoreClient(c, map)) {
                   console.log('恢复客户端连接:', c.name)
                   try {
                     await ToggleClient(c.name, c.addr, c.key, c.tls, true)
@@ -806,21 +809,14 @@ export default {
     }
 
     const addConnection = async () => {
-      const input = commandInput.value.trim()
-      if (!input) {
-        showMessage('请输入快捷启动命令', 'error')
+      const { input, error: validationError } = parseShortcutCommand(commandInput.value)
+      if (validationError) {
+        showMessage(validationError, 'error')
         return
       }
 
       try {
-        // Try to parse as Base64 first
-        if (input.length > 10 && !input.includes('|')) {
-          await AddShortcutFromBase64(input)
-        } else {
-          // Try direct key connection
-          showMessage('快捷启动命令格式错误', 'error')
-          return
-        }
+        await AddShortcutFromBase64(input)
 
         commandInput.value = ''
         await loadClients()
@@ -855,21 +851,9 @@ export default {
       // 验证必填字段
       const { name, addr, key, tls } = manualForm.value
 
-      if (!addr || !addr.trim()) {
-        manualFormError.value = '请输入连接地址'
-        return
-      }
-
-      if (!key || !key.trim()) {
-        manualFormError.value = '请输入密钥'
-        return
-      }
-
-      // 检查是否已存在相同的客户端
-      const clientId = `${addr.trim()}|${key.trim()}`
-      const existingClient = clients.value.find(c => `${c.addr}|${c.key}` === clientId)
-      if (existingClient) {
-        manualFormError.value = '该客户端已存在，不能重复添加'
+      const validationError = validateManualShortcut(manualForm.value, clients.value)
+      if (validationError) {
+        manualFormError.value = validationError
         return
       }
 
@@ -911,7 +895,7 @@ export default {
     }
 
     const toggleClient = async (client) => {
-      const clientId = `${client.addr}|${client.key}`
+      const clientId = getClientId(client.addr, client.key)
       
       // 如果正在切换中，忽略这次点击
       if (toggleStates.value[clientId]) {
@@ -940,7 +924,7 @@ export default {
           if (rememberClientState.value) {
             const map = {}
             clients.value.forEach(c => {
-              const id = `${c.addr}|${c.key}`
+              const id = getClientId(c.addr, c.key)
               map[id] = c.status || 'stopped'
             })
             // 保存到后端
@@ -1078,7 +1062,7 @@ export default {
           console.log('加载所有客户端日志，总共', clients.value.length, '个客户端')
           let allClientLogs = []
           for (const client of clients.value) {
-            const clientId = `${client.addr}|${client.key}`
+            const clientId = getClientId(client.addr, client.key)
             console.log('加载客户端日志:', clientId)
             const logs = await GetConnectionLogs(clientId)
             console.log('该客户端返回:', logs ? logs.length + ' 条日志' : '0 条日志')
@@ -1091,49 +1075,9 @@ export default {
 
         console.log('本次加载新日志数:', newLogs.length)
 
-        // 创建当前日志的唯一标识集合（用于去重）
-        const existingKeys = new Set()
-        allLogs.value.forEach(log => {
-          const logKey = `${log.timestamp}|${log.message}|${log.clientId}`
-          existingKeys.add(logKey)
-        })
-
-        // 筛选出新增的日志
-        const addedLogs = []
-        newLogs.forEach(log => {
-          const logKey = `${log.timestamp}|${log.message}|${log.clientId}`
-          if (!existingKeys.has(logKey)) {
-            addedLogs.push(log)
-            existingKeys.add(logKey)
-          }
-        })
-
-        console.log('新增日志数:', addedLogs.length)
-
-        // 将新增日志添加到现有日志的末尾
-        if (addedLogs.length > 0) {
-          allLogs.value = allLogs.value.concat(addedLogs)
-          
-          // 定期进行完整排序，确保顺序正确（每10条新日志排一次）
-          if (allLogs.value.length % 10 === 0) {
-            allLogs.value.sort((a, b) => {
-              // 先按客户端ID排序，再按时间戳排序，最后按消息内容排序
-              if (a.clientId !== b.clientId) {
-                return a.clientId.localeCompare(b.clientId)
-              }
-              if (a.timestamp !== b.timestamp) {
-                return a.timestamp.localeCompare(b.timestamp)
-              }
-              return a.message.localeCompare(b.message)
-            })
-          }
-        }
-        
-        // 限制日志数量，避免内存溢出（最多保留10000条）
-        if (allLogs.value.length > 10000) {
-          // 保留最新的10000条
-          allLogs.value = allLogs.value.slice(allLogs.value.length - 10000)
-        }
+        const merged = mergeLogs(allLogs.value, newLogs)
+        console.log('新增日志数:', merged.addedCount)
+        allLogs.value = merged.logs
       } catch (error) {
         console.error('加载日志失败:', error)
       } finally {
@@ -1159,7 +1103,7 @@ export default {
         } else {
           // 清空所有客户端的日志
           for (const client of clients.value) {
-            const clientId = `${client.addr}|${client.key}`
+            const clientId = getClientId(client.addr, client.key)
             await ClearConnectionLogs(clientId)
           }
         }
@@ -1312,6 +1256,7 @@ export default {
     })
 
     return {
+      getClientId,
       activeView,
       clients,
       commandInput,
