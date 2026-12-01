@@ -120,11 +120,7 @@ func InitCaptcha() {
 }
 
 func (self *LoginController) Index() {
-	// Try login implicitly, will succeed if it's configured as no-auth(empty username&password).
 	webBaseUrl := beego.AppConfig.String("web_base_url")
-	if self.doLogin("", "", false) {
-		self.Redirect(webBaseUrl+"/index/index", 302)
-	}
 	self.Data["web_base_url"] = webBaseUrl
 	globalSettings := file.GetDb().GetGlobalSettings()
 	self.Data["register_allow"] = globalSettings.AllowUserRegister
@@ -144,7 +140,7 @@ func (self *LoginController) Verify() {
 			return
 		}
 	}
-	if self.doLogin(username, password, true) {
+	if self.doLogin(username, password) {
 		self.Data["json"] = map[string]interface{}{"status": 1, "msg": "login success"}
 	} else {
 		self.Data["json"] = map[string]interface{}{"status": 0, "msg": "username or password incorrect"}
@@ -152,11 +148,13 @@ func (self *LoginController) Verify() {
 	self.ServeJSON()
 }
 
-func (self *LoginController) doLogin(username, password string, explicit bool) bool {
+func (self *LoginController) doLogin(username, password string) bool {
 	ip, _, _ := net.SplitHostPort(self.Ctx.Request.RemoteAddr)
-	// Only submitted logins count; the implicit no-auth check on the login
-	// page must not lock anyone out.
-	if explicit && !loginLimit.acquire(ip) {
+	if !loginLimit.acquire(ip) {
+		return false
+	}
+	if username == "" || password == "" {
+		loginLimit.fail(ip)
 		return false
 	}
 	var auth bool
@@ -196,14 +194,10 @@ func (self *LoginController) doLogin(username, password string, explicit bool) b
 	if auth {
 		self.SessionRegenerateID()
 		self.SetSession("auth", true)
-		if explicit {
-			loginLimit.success(ip)
-		}
+		loginLimit.success(ip)
 		return true
 	}
-	if explicit {
-		loginLimit.fail(ip)
-	}
+	loginLimit.fail(ip)
 	return false
 }
 func (self *LoginController) Register() {
