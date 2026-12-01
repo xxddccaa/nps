@@ -43,6 +43,8 @@ type securityEnv struct {
 	echoAddr, internalAddr, internalSecret     string
 	aliceTunnelAddr, bobTunnelAddr, aliceLocal string
 	baseline                                   map[string]string
+	persisted                                  []string
+	warnedRecovered                            bool
 }
 
 func randomHex(t *testing.T, n int) string {
@@ -180,6 +182,7 @@ func newSecurityEnv(t *testing.T, opts securityOptions) *securityEnv {
 	}
 	e.startAliceNpc(t)
 	e.baseline = e.snapshot(t).victimState()
+	e.persisted = e.persistedIdentity(t)
 	return e
 }
 

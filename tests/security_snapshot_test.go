@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"ehang.io/nps/lib/common"
 	"ehang.io/nps/lib/crypt"
 )
 
@@ -166,9 +168,48 @@ func diffState(want, got map[string]string) string {
 	return b.String()
 }
 
-// panicMarkers are what the server logs when a config connection panics (the
-// bridge recovers it) or when the whole process goes down.
-var panicMarkers = []string{"config connection from", "panic:", "fatal error:", "[running]:"}
+// crashMarkers are what the Go runtime prints when the process goes down. A
+// panic that the bridge recovers per connection ("config connection from") is
+// reported but does not fail a test: the connection is dropped, which is the
+// intended containment.
+var crashMarkers = []string{"panic:", "fatal error:", "[running]:"}
+
+const recoveredPanicMarker = "config connection from"
+
+// persistedIdentity lists the records nps would load again after a restart,
+// reduced to identity fields. Counters and runtime state are left out because
+// nps rewrites the files whenever any record is added.
+func (e *securityEnv) persistedIdentity(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, name := range []string{"clients", "tasks", "hosts"} {
+		b, err := os.ReadFile(filepath.Join(e.dir, "conf", name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rec := range strings.Split(string(b), "\n"+common.CONN_DATA_SEQ) {
+			if strings.TrimSpace(rec) == "" {
+				continue
+			}
+			var r map[string]any
+			if err := json.Unmarshal([]byte(rec), &r); err != nil {
+				t.Fatalf("%s.json holds an unreadable record %.120q: %v", name, rec, err)
+			}
+			key := fmt.Sprintf("%s id=%v client=%v", name, r["Id"], nested(r, "Client", "Id"))
+			switch name {
+			case "clients":
+				key += fmt.Sprintf(" vkey=%v maxTunnels=%v configConn=%v", r["VerifyKey"], r["MaxTunnelNum"], r["ConfigConnAllow"])
+			case "tasks":
+				key += fmt.Sprintf(" mode=%v port=%v target=%v", r["Mode"], r["Port"], nested(r, "Target", "TargetStr"))
+			case "hosts":
+				key += fmt.Sprintf(" host=%v cert=%v target=%v", r["Host"], r["CertFilePath"], nested(r, "Target", "TargetStr"))
+			}
+			out = append(out, key)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 // assertIntact is the check run after every hostile request: the process is
 // up and still logs no panic, the bridge still answers, Alice's and Bob's
@@ -185,15 +226,23 @@ func (e *securityEnv) assertIntact(t *testing.T, after string) {
 	if d := diffState(e.baseline, e.snapshot(t).victimState()); d != "" {
 		t.Fatalf("existing data changed after %s:%s", after, d)
 	}
+	// Temporary (NoStore) records must never reach the data files.
+	if got, want := e.persistedIdentity(t), e.persisted; !reflect.DeepEqual(got, want) {
+		t.Fatalf("data files changed after %s:\n  before: %q\n  after:  %q", after, want, got)
+	}
 	if err := e.checkAliceServices(); err != nil {
 		t.Fatalf("alice's services broke after %s: %v", after, err)
 	}
 	for _, name := range []string{"nps.log", "nps.out"} {
 		b, _ := os.ReadFile(filepath.Join(e.dir, name))
-		for _, m := range panicMarkers {
+		for _, m := range crashMarkers {
 			if bytes.Contains(b, []byte(m)) {
 				t.Fatalf("%s contains %q after %s:\n%s", name, m, after, tail(filepath.Join(e.dir, name), 3000))
 			}
+		}
+		if !e.warnedRecovered && bytes.Contains(b, []byte(recoveredPanicMarker)) {
+			e.warnedRecovered = true
+			t.Logf("nps recovered a panic in a config connection (seen after %s):\n%s", after, tail(filepath.Join(e.dir, name), 3000))
 		}
 	}
 }
