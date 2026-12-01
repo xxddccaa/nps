@@ -58,7 +58,12 @@ type testBridge struct {
 
 func newTestBridge(t *testing.T) *testBridge {
 	t.Helper()
-	tb := &testBridge{Bridge: NewTunnel(0, "tcp", sync.Map{}, 60)}
+	return newTestBridgeWithRunList(t, &sync.Map{})
+}
+
+func newTestBridgeWithRunList(t *testing.T, runList *sync.Map) *testBridge {
+	t.Helper()
+	tb := &testBridge{Bridge: NewTunnel(0, "tcp", runList, 60)}
 	stop := make(chan struct{})
 	go func() {
 		for {

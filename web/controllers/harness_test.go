@@ -74,7 +74,7 @@ func TestMain(m *testing.M) {
 	web.InitBeegoAssets()
 	routers.Init()
 	beego.InitBeforeHTTPRun()
-	server.Bridge = bridge.NewTunnel(18024, "tcp", sync.Map{}, 60)
+	server.Bridge = bridge.NewTunnel(18024, "tcp", &sync.Map{}, 60)
 	testServer = httptest.NewServer(beego.BeeApp.Handlers)
 	code := m.Run()
 	testServer.Close()
