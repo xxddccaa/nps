@@ -197,7 +197,7 @@ func TestSecurityNewHostForgedId(t *testing.T) {
 			accepted := ch.newHost(body)
 			e.assertAlive(t, "NEW_HOST with a forged Id")
 			if d := e.victimDiff(t); d != "" {
-				knownDefect(t, "NEW_HOST (accepted=%v) with Id=%v replaced an existing host record; a client can overwrite or delete another client's domain:%s", accepted, id, d)
+				t.Fatalf("NEW_HOST (accepted=%v) with Id=%v replaced an existing host record; a client can overwrite or delete another client's domain:%s", accepted, id, d)
 			}
 			e.assertIntact(t, "NEW_HOST with a forged Id")
 		})
@@ -229,10 +229,10 @@ func TestSecurityNewHostForgedId(t *testing.T) {
 		after := e.snapshot(t)
 		now := after.hostByID(id.(float64))
 		if now == nil || now["clientId"] != row[0]["clientId"] || now["target"] != row[0]["target"] {
-			knownDefect(t, "NEW_HOST (accepted=%v) with Id=%v replaced another public client's host: before=%v after=%v", accepted, id, row[0], now)
+			t.Fatalf("NEW_HOST (accepted=%v) with Id=%v replaced another public client's host: before=%v after=%v", accepted, id, row[0], now)
 		}
 		if got := after.hostsWithRemark(attackerHostRemark); len(got) != 0 {
-			knownDefect(t, "a host with the forged Id was stored: %v", got)
+			t.Fatalf("a host with the forged Id was stored: %v", got)
 		}
 		e.assertIntact(t, "NEW_HOST with another public client's Id")
 	})

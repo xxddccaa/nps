@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"ehang.io/nps/lib/common"
@@ -216,4 +217,41 @@ func TestConfigChannelDropsCertificatePaths(t *testing.T) {
 		}
 		return true
 	})
+}
+
+// A config-channel client must not be able to name the Id of an existing host:
+// the Host table is keyed by Id and the duplicate checks skip the same Id, so a
+// forged Id would silently replace another client's domain.
+func TestConfigChannelHostIgnoresForgedId(t *testing.T) {
+	tb := newTestBridge(t)
+	victim := newDbClient(t, "cfg-forged-victim", false)
+	vh := &file.Host{Host: "victim.cfg-forged.test", Location: "/", Scheme: "all", Client: victim, Flow: &file.Flow{}, Target: &file.Target{TargetStr: "127.0.0.1:80"}}
+	if err := file.GetDb().NewHost(vh); err != nil {
+		t.Fatal(err)
+	}
+	victimId := vh.Id
+	for name, host := range map[string]string{
+		"different name": "evil.cfg-forged.test",
+		"same name":      "victim.cfg-forged.test",
+	} {
+		t.Run(name, func(t *testing.T) {
+			attacker := newDbClient(t, "cfg-forged-attacker-"+strings.ReplaceAll(name, " ", "-"), true)
+			npc := tb.startConfig(t, false, attacker)
+			npc.send(common.NEW_HOST, &file.Host{Id: victimId, Host: host, Target: &file.Target{TargetStr: "203.0.113.9:80"}})
+			// Accepted or refused both leave the victim untouched; only the reply
+			// guarantees the server has processed the request.
+			if _, err := npc.reply(); err != nil {
+				t.Fatal(err)
+			}
+
+			v, ok := file.GetDb().JsonDb.Hosts.Load(victimId)
+			if !ok {
+				t.Fatal("victim host was deleted")
+			}
+			got := v.(*file.Host)
+			if got.Client.Id != victim.Id || got.Host != "victim.cfg-forged.test" || got.Target.TargetStr != "127.0.0.1:80" {
+				t.Fatalf("victim host overwritten: client=%d host=%q target=%q", got.Client.Id, got.Host, got.Target.TargetStr)
+			}
+		})
+	}
 }

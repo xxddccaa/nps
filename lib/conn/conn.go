@@ -212,6 +212,9 @@ func (s *Conn) GetHostInfo() (h *file.Host, err error) {
 		h.Target = new(file.Target)
 	}
 	escapeText(&h.Host, &h.Location, &h.Remark, &h.Scheme, &h.HeaderChange, &h.HostChange, &h.Target.TargetStr)
+	// Hosts are keyed by Id and the duplicate checks skip a record carrying the
+	// same Id, so an Id chosen by the peer would replace another client's domain.
+	h.Id = 0
 	h.Flow = new(file.Flow)
 	h.NoStore = true
 	return
