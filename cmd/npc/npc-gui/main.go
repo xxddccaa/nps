@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 	"runtime"
 	"sync/atomic"
 
@@ -21,6 +22,7 @@ var mainApp atomic.Pointer[App]
 
 func main() {
 	allowForegroundHandover()
+	refreshStartupCommand()
 
 	options := application.Options{
 		Name: "NPS 客户端",
@@ -39,7 +41,11 @@ func main() {
 	}
 	// The Linux backend needs a D-Bus session and aborts startup without one, so only Windows opts in.
 	if runtime.GOOS == "windows" {
-		options.SingleInstance = newSingleInstanceOptions(func([]string) {
+		options.SingleInstance = newSingleInstanceOptions(func(args []string) {
+			// A second autostart-style launch must not pop the window up over the user's work.
+			if hasHiddenFlag(args) {
+				return
+			}
 			if instance := mainApp.Load(); instance != nil {
 				instance.showMainWindow()
 			}
@@ -55,6 +61,7 @@ func main() {
 		MinWidth:         760,
 		MinHeight:        520,
 		BackgroundColour: application.NewRGB(27, 38, 54),
+		Hidden:           hasHiddenFlag(os.Args[1:]),
 	})
 
 	// 点击关闭按钮时隐藏窗口而不是退出（托盘应用常驻）
