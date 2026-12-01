@@ -41,8 +41,16 @@ func (s *connMap) Set(id int32, v *conn) {
 }
 
 func (s *connMap) Close() {
+	// Snapshot under the lock: readSession may still Set while the mux closes,
+	// and conn.Close calls Delete, so closing cannot happen while holding it.
+	s.RLock()
+	conns := make([]*conn, 0, len(s.cMap))
 	for _, v := range s.cMap {
-		_ = v.Close() // close all the connections in the mux
+		conns = append(conns, v)
+	}
+	s.RUnlock()
+	for _, v := range conns {
+		_ = v.Close()
 	}
 }
 
