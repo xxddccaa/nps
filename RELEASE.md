@@ -57,7 +57,8 @@ one; it never skips the GUI silently.
 
 ```bash
 bash build.assets.sh                      # 17 CLI targets (34 packages) + 2 GUI packages
-bash build.assets.sh linux_amd64          # One CLI target for development
+bash build.assets.sh linux_amd64          # One CLI target for development (several may be named)
+bash build.assets.sh --list               # Print the targets, one per line; builds nothing
 bash build.assets.sh gui_windows_amd64    # One GUI package (also gui_windows_arm64)
 ```
 
@@ -97,29 +98,43 @@ Git.
 
 ## Publish
 
-Commit the source first, build all targets from a clean worktree, then run:
+Releases are made by the `Release` GitHub Actions workflow, started by hand; the
+step-by-step procedure and the failure table are in AGENTS.md. In short: bump
+`VERSION` and `RELEASE_NOTES.md`, push to `main`, rehearse with
+`gh workflow run release.yml -f tag=v<VERSION>`, then publish with `-f publish=true`.
 
-```bash
-bash scripts/publish-release.sh
-```
+The workflow is split so a failure does not force a full rebuild:
 
-The script verifies the complete artifact list, source commit and checksums,
-pushes the version tag, creates a draft and uploads all assets, compares remote
-SHA-256 digests, then publishes the release as Latest. A release has 38 assets:
-34 CLI archives, 2 GUI zips, BUILDINFO.txt and SHA256SUMS; a missing or extra
-one fails the run.
+| Workflow | Role |
+| --- | --- |
+| `validate-cli.yml`, `validate-gui.yml` | Push / pull request checks; they publish nothing. |
+| `release-build.yml` | Called by `release.yml`. Source check, then one job per platform group (CLI groups come from `scripts/ci-matrix.sh`, which reads `build.assets.sh --list`; the two GUI zips are one group). Each group uploads its own artifact. |
+| `release.yml` | Orchestrates: tests, `release-build`, then assemble and verify. The publish job runs only with `publish=true`. |
 
-scripts/verify-assets.sh, run first by the publish script, fails if any of the
-36 archives is missing. For each GUI zip it checks that the zip holds only
+"Re-run failed jobs" repeats only the failed jobs: a broken platform group is
+rebuilt alone, and a failed publish is retried without rebuilding. Artifacts live
+14 days.
+
+`scripts/assemble-release.sh` merges the groups into one `dist/` after checking
+that every target was built exactly once from the same commit, version and
+compiler, that nothing is missing, extra or corrupted, then rewrites BUILDINFO.txt
+and SHA256SUMS. `scripts/publish-release.sh <tag>` runs
+`scripts/check-release-source.sh` and `verify-assets.sh`, pushes the tag, creates
+a draft, uploads with `--clobber`, compares every remote SHA-256, and only then
+publishes as Latest. A published release is never modified. A release has 38
+assets: 34 CLI archives, 2 GUI zips, BUILDINFO.txt and SHA256SUMS; a missing or
+extra one fails the run. `scripts/test-release-scripts.sh` tests all of this
+offline with a fake `gh` and `git push`.
+
+scripts/verify-assets.sh, run by the assemble and publish jobs, fails if any of
+the 36 archives is missing. For each GUI zip it checks that the zip holds only
 npc-gui.exe and LICENSE, and that npc-gui.exe has the expected GOOS/GOARCH, CGO
 off, the production tag, the wails version from go.mod, the HEAD commit with an
 unmodified tree, and the Windows GUI subsystem (so no console window). It also
 requires BUILDINFO.txt to name the same wails version.
 
-GitHub Actions validates the CLI (Validate CLI) and cross-compiles both GUI
-packages with the frontend build (Validate GUI, Go 1.25.6, Node 22); neither
-publishes. No automatic Docker/GUI/mobile publishing occurs. Docs deploy only
-through manual workflow_dispatch.
+Validate CLI and Validate GUI (Go 1.25.6, Node 22) never publish. No automatic
+Docker/mobile publishing occurs. Docs deploy only through manual workflow_dispatch.
 
 Linux amd64 is exercised locally. Other architectures are cross-compiled and
 their binary metadata/archive contents validated, not claimed as hardware-tested.
