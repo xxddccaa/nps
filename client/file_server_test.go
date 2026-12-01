@@ -15,6 +15,33 @@ func TestLocalFileServerRejectsEmptyRoot(testingContext *testing.T) {
 	}
 }
 
+func TestLocalFileServerRejectsRootReplacedBySymlink(testingContext *testing.T) {
+	parent := testingContext.TempDir()
+	root := filepath.Join(parent, "root")
+	if err := os.Mkdir(root, 0700); err != nil {
+		testingContext.Fatal(err)
+	}
+	handler, err := newLocalFileHandler(root, "")
+	if err != nil {
+		testingContext.Fatal(err)
+	}
+	outside := testingContext.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("private"), 0600); err != nil {
+		testingContext.Fatal(err)
+	}
+	if err := os.Remove(root); err != nil {
+		testingContext.Fatal(err)
+	}
+	if err := os.Symlink(outside, root); err != nil {
+		testingContext.Skipf("symlinks unavailable: %v", err)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/secret", nil))
+	if response.Code == http.StatusOK {
+		testingContext.Fatal("replacement root symlink exposes outside files")
+	}
+}
+
 func TestLocalFileServerHidesPrivateFilesAndSymlinks(testingContext *testing.T) {
 	root := testingContext.TempDir()
 	outside := testingContext.TempDir()

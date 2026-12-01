@@ -22,11 +22,22 @@ func (filesystem publicFileSystem) Open(name string) (http.File, error) {
 			return nil, os.ErrPermission
 		}
 	}
+	observedRoot, err := os.Lstat(filesystem.path)
+	if err != nil {
+		return nil, err
+	}
+	if observedRoot.Mode()&os.ModeSymlink != 0 {
+		return nil, os.ErrPermission
+	}
 	root, err := os.OpenRoot(filesystem.path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { root.Close() }()
+	openedRoot, err := root.Stat(".")
+	if err != nil || !os.SameFile(observedRoot, openedRoot) {
+		return nil, os.ErrPermission
+	}
 	for _, part := range parts[:max(0, len(parts)-1)] {
 		observed, statErr := root.Lstat(part)
 		if statErr != nil {
