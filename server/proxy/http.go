@@ -138,6 +138,11 @@ func (s *httpServer) handleTunneling(w http.ResponseWriter, r *http.Request) {
 
 }
 
+func httpResponse(status, contentType string, body []byte) []byte {
+	head := fmt.Sprintf("HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", status, contentType, len(body))
+	return append([]byte(head), body...)
+}
+
 func (s *httpServer) handleHttp(c *conn.Conn, r *http.Request, br *bufio.Reader) {
 	var (
 		host       *file.Host
@@ -151,10 +156,15 @@ func (s *httpServer) handleHttp(c *conn.Conn, r *http.Request, br *bufio.Reader)
 		isReset    bool
 		wg         sync.WaitGroup
 		remoteAddr string
+		// failResp is a per-request reply; the server-wide errorContent is
+		// shared by every host and request.
+		failResp []byte
 	)
 	defer func() {
 		if connClient != nil {
 			connClient.Close()
+		} else if failResp != nil {
+			c.Write(failResp)
 		} else {
 			s.writeConnFail(c.Conn)
 		}
@@ -225,16 +235,14 @@ reset:
 					logs.Error("客户端IP白名单认证授权密码错误:vkey [%s] ip [%s]", host.Client.VerifyKey, ip)
 					jsonBytes, err = json.Marshal(map[string]interface{}{"success": false, "message": "参数错误"})
 				}
-				s.errorContent, err = jsonBytes, err
-				s.errorCode = 200
+				failResp = httpResponse("200 OK", "application/json", jsonBytes)
 				return
 			}
 
 			errorContent, _ := web.ReadStaticFile("page/auth.html")
 			authHtml := string(errorContent)
 			authHtml = strings.ReplaceAll(authHtml, "${ip}", common.GetIpByAddr(c.RemoteAddr().String()))
-			s.errorContent, err = []byte(authHtml), err
-			s.errorCode = 401
+			failResp = httpResponse("401 Unauthorized", "text/html; charset=utf-8", []byte(authHtml))
 			return
 		}
 	}
