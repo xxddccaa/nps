@@ -5,7 +5,8 @@ export GOTOOLCHAIN=go1.24.9
 export GOMAXPROCS=2
 version=$(sed -n 's/^const VERSION = "\([^"]*\)"/\1/p' lib/version/version.go)
 commit=$(git rev-parse HEAD)
-selection=${1:-all}
+selections=("$@")
+(( ${#selections[@]} > 0 )) || selections=(all)
 gui_dir=cmd/npc/npc-gui
 # The GUI module needs Go >= 1.25 (wails v3), which the CLI toolchain pin cannot build.
 gui_toolchain=go1.25.6
@@ -22,8 +23,20 @@ fail() {
 }
 
 is_selected() {
-  [[ $selection == all || $selection == "$1" ]]
+  local wanted
+  for wanted in "${selections[@]}"; do
+    [[ $wanted == all || $wanted == "$1" ]] && return 0
+  done
+  return 1
 }
+
+# Checked up front so a typo in the last argument cannot waste a long build of the others.
+for wanted in "${selections[@]}"; do
+  [[ $wanted == all ]] && continue
+  known=false
+  for target in "${targets[@]}"; do [[ $target == "$wanted" ]] && known=true; done
+  [[ $known == true ]] || fail "Unknown target: $wanted"
+done
 
 wails3_matches() {
   [[ -x $1 ]] && grep -Fxq "$wails_version" <<< "$("$1" version 2>&1)"
@@ -135,11 +148,9 @@ for target in "${targets[@]}"; do
 done
 if [[ $gui_selected == true ]]; then prepare_gui; fi
 
-found=false
 pids=()
 for target in "${targets[@]}"; do
   if ! is_selected "$target"; then continue; fi
-  found=true
   build_target "$target" &
   pids+=("$!")
   if (( ${#pids[@]} == 2 )); then
@@ -152,10 +163,9 @@ done
 failed=false
 for pid in "${pids[@]}"; do if ! wait "$pid"; then failed=true; fi; done
 if [[ $failed == true ]]; then exit 1; fi
-if [[ $found != true ]]; then printf 'Unknown target: %s\n' "$selection" >&2; exit 1; fi
 {
   printf 'version=v%s\ncommit=%s\ncompiler=%s\ncgo=0\nselection=%s\n' \
-    "$version" "$commit" "$(go version)" "$selection"
+    "$version" "$commit" "$(go version)" "$(IFS=,; printf '%s' "${selections[*]}")"
   if [[ $gui_selected == true ]]; then
     printf 'gui_compiler=%s\ngui_cgo=0\ngui_wails=%s\ngui_node=%s\ngui_yarn=%s\n' \
       "$gui_compiler" "$wails_version" "$gui_node" "$gui_yarn"
