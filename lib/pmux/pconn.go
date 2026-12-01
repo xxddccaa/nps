@@ -25,7 +25,7 @@ func (pConn *PortConn) Read(b []byte) (n int, err error) {
 		defer func() {
 			pConn.start = pConn.start + len(b)
 		}()
-		return copy(b, pConn.rs), nil
+		return copy(b, pConn.rs[pConn.start:]), nil
 	}
 	if pConn.start < len(pConn.rs) {
 		defer func() {
