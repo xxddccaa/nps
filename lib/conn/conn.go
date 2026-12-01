@@ -201,7 +201,15 @@ func (s *Conn) GetHealthInfo() (info string, status bool, err error) {
 
 //get task info
 func (s *Conn) GetHostInfo() (h *file.Host, err error) {
-	err = s.getInfo(&h)
+	if err = s.getInfo(&h); err != nil {
+		return nil, err
+	}
+	if h == nil {
+		return nil, errors.New("empty host config")
+	}
+	if h.Target == nil {
+		h.Target = new(file.Target)
+	}
 	h.Flow = new(file.Flow)
 	h.NoStore = true
 	return
@@ -221,7 +229,15 @@ func (s *Conn) GetConfigInfo() (c *file.Client, err error) {
 
 //get task info
 func (s *Conn) GetTaskInfo() (t *file.Tunnel, err error) {
-	err = s.getInfo(&t)
+	if err = s.getInfo(&t); err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, errors.New("empty task config")
+	}
+	if t.Target == nil {
+		t.Target = new(file.Target)
+	}
 	t.NoStore = true
 	t.Flow = new(file.Flow)
 	return
@@ -263,7 +279,7 @@ func (s *Conn) getInfo(t interface{}) (err error) {
 	} else if _, err = s.ReadLen(l, buf); err != nil {
 		return
 	} else {
-		json.Unmarshal(buf[:l], &t)
+		err = json.Unmarshal(buf[:l], &t)
 	}
 	return
 }

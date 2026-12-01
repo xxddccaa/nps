@@ -126,3 +126,33 @@ func TestConfigChannelRejectsInternalTunnelModes(t *testing.T) {
 		})
 	}
 }
+
+// getConfig runs in its own goroutine; any panic there kills the whole nps
+// process, so malformed frames from a client must only close its connection.
+func TestConfigChannelSurvivesMalformedFrames(t *testing.T) {
+	cases := map[string]func(*fakeNpc){
+		"host null":       func(n *fakeNpc) { n.sendRaw(common.NEW_HOST, 4, []byte("null")) },
+		"task null":       func(n *fakeNpc) { n.sendRaw(common.NEW_TASK, 4, []byte("null")) },
+		"task no target":  func(n *fakeNpc) { n.sendRaw(common.NEW_TASK, 13, []byte(`{"Mode":"tcp"}`)) },
+		"task bad json":   func(n *fakeNpc) { n.sendRaw(common.NEW_TASK, 1, []byte("{")) },
+		"host then close": func(n *fakeNpc) { n.sendRaw(common.NEW_HOST, 0, nil); n.raw.Close() },
+		"zero length":     func(n *fakeNpc) { n.sendRaw(common.NEW_TASK, 0, nil) },
+		"negative length": func(n *fakeNpc) { n.sendRaw(common.NEW_TASK, -5, nil) },
+		"huge length":     func(n *fakeNpc) { n.sendRaw(common.NEW_TASK, 1<<30, nil) },
+		"status short":    func(n *fakeNpc) { n.raw.Write([]byte(common.WORK_STATUS + "x")); n.raw.Close() },
+	}
+	for name, send := range cases {
+		t.Run(name, func(t *testing.T) {
+			tb := newTestBridge(t)
+			owner := newDbClient(t, "cfg-bad-"+name, true)
+			npc := tb.startConfig(t, false, owner)
+			send(npc)
+			_, _ = npc.reply()
+			npc.raw.Close()
+			npc.wait()
+			if len(tb.openedTasks()) != 0 {
+				t.Fatal("malformed frame opened a task")
+			}
+		})
+	}
+}

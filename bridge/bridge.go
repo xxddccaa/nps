@@ -515,6 +515,14 @@ func (s *Bridge) ping() {
 
 // get config and add task from client config
 func (s *Bridge) getConfig(c *conn.Conn, isPub bool, client *file.Client) {
+	// Runs in its own goroutine: an unrecovered panic on client input would
+	// take down the whole server, so only this connection is dropped.
+	defer func() {
+		if r := recover(); r != nil {
+			logs.Error("config connection from %v: %v", c.RemoteAddr(), r)
+			c.Close()
+		}
+	}()
 	var fail bool
 	// Over a public-vkey connection tasks and hosts may only be added to the
 	// client registered by NEW_CONF, never to the shared public client.
