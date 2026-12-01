@@ -142,7 +142,7 @@ func TestSecurityPreAuthGarbage(t *testing.T) {
 			_, err = c.Read(make([]byte, 1))
 			var ne net.Error
 			if errors.As(err, &ne) && ne.Timeout() {
-				knownDefect(t, "nps neither serves nor closes a connection that authenticated and then sent work type %q: it was still open 3 s later. Any holder of a valid key can keep sockets open indefinitely", wt)
+				t.Fatalf("nps neither serves nor closes a connection that authenticated and then sent work type %q: it was still open 3 s later. Any holder of a valid key can keep sockets open indefinitely", wt)
 			}
 			e.assertAlive(t, fmt.Sprintf("work type %q", wt))
 		})

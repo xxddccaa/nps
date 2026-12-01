@@ -424,6 +424,12 @@ func (s *Bridge) typeDeal(typeVal string, c *conn.Conn, id int, vs string) {
 				c.WriteLenContent([]byte(svrAddr))
 			}
 		}
+	default:
+		// The handshake already cleared the read deadline, so without this the
+		// socket of any valid-key holder would stay open indefinitely.
+		logs.Warn("unknown work type %q from %v", typeVal, c.RemoteAddr())
+		c.Close()
+		return
 	}
 	c.SetAlive(s.tunnelType)
 	return
