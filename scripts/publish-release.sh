@@ -18,13 +18,17 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
 else
   gh release create "$tag" --repo "$repo" --verify-tag --draft --title "NPS/NPC $tag" --notes-file RELEASE_NOTES.md
 fi
-gh release upload "$tag" --repo "$repo" dist/*_client.tar.gz dist/*_server.tar.gz dist/BUILDINFO.txt dist/SHA256SUMS --clobber
+gh release upload "$tag" --repo "$repo" dist/*_client.tar.gz dist/*_server.tar.gz dist/npc-gui-*.zip dist/BUILDINFO.txt dist/SHA256SUMS --clobber
 verify_dir=$(mktemp -d)
 trap 'rm -rf "$verify_dir"' EXIT
 # The tag endpoint does not expose draft releases; use the resolved API URL.
 release_api_url=$(gh release view "$tag" --repo "$repo" --json apiUrl --jq .apiUrl)
 gh api "$release_api_url" --jq '.assets[] | [.name, (.digest // "")] | @tsv' > "$verify_dir/remote.tsv"
-test "$(wc -l < "$verify_dir/remote.tsv")" -eq 36
+# 34 CLI archives + 2 GUI zips + BUILDINFO.txt + SHA256SUMS; the GUI updater needs the zip and SHA256SUMS in the release.
+test "$(wc -l < "$verify_dir/remote.tsv")" -eq 38
+for expected_name in npc-gui-windows-amd64.zip npc-gui-windows-arm64.zip SHA256SUMS; do
+  cut -f1 "$verify_dir/remote.tsv" | grep -qx "$expected_name"
+done
 while IFS=$'\t' read -r name digest; do
   test -f "dist/$name"
   expected=$(sha256sum "dist/$name")
