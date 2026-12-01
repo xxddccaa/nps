@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"time"
 
 	"ehang.io/nps/lib/common"
 	"ehang.io/nps/lib/conn"
@@ -164,6 +165,7 @@ func (s *Sock5ModeServer) doConnect(c net.Conn, command uint8) {
 		c.Close()
 		return
 	}
+	_ = c.SetReadDeadline(time.Time{})
 	// connect to host
 	addr := net.JoinHostPort(host, strconv.Itoa(int(port)))
 	var ltype string
@@ -256,6 +258,8 @@ func (s *Sock5ModeServer) handleUDP(c net.Conn) {
 		s.sendReply(c, serverFailure)
 		return
 	}
+	// The control connection stays idle for the whole UDP association.
+	_ = c.SetReadDeadline(time.Time{})
 	logs.Warn(host, strconv.Itoa(int(port)))
 	replyAddr, err := net.ResolveUDPAddr("udp", s.task.ServerIp+":0")
 	if err != nil {
@@ -382,6 +386,8 @@ func (u *udpAssociate) toClient() error {
 
 // new conn
 func (s *Sock5ModeServer) handleConn(c net.Conn) {
+	// Cleared once the request's destination has been read.
+	_ = c.SetReadDeadline(time.Now().Add(handshakeTimeout))
 	buf := make([]byte, 2)
 	if _, err := io.ReadFull(c, buf); err != nil {
 		logs.Warn("negotiation err", err)

@@ -427,7 +427,8 @@ func (s *httpServer) NewServer(port int, scheme string) *http.Server {
 			s.handleTunneling(w, r)
 		}),
 		// Disable HTTP/2.
-		TLSNextProto: make(map[string]func(*http.Server, *tls.Conn, http.Handler)),
+		TLSNextProto:      make(map[string]func(*http.Server, *tls.Conn, http.Handler)),
+		ReadHeaderTimeout: handshakeTimeout,
 	}
 }
 
@@ -456,8 +457,9 @@ func (s *httpServer) NewServerWithTls(port int, scheme string, l net.Listener, c
 			s.handleTunneling(w, r)
 		}),
 		// Disable HTTP/2.
-		TLSNextProto: make(map[string]func(*http.Server, *tls.Conn, http.Handler)),
-		TLSConfig:    config,
+		TLSNextProto:      make(map[string]func(*http.Server, *tls.Conn, http.Handler)),
+		ReadHeaderTimeout: handshakeTimeout,
+		TLSConfig:         config,
 	}
 
 	return s2.ServeTLS(l, "", "")

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"sync"
+	"time"
 
 	"ehang.io/nps/bridge"
 	"ehang.io/nps/lib/common"
@@ -24,6 +25,11 @@ type NetBridge interface {
 }
 
 // BaseServer struct
+// handshakeTimeout bounds how long a client may take to send the TLS
+// ClientHello, the SOCKS5 handshake or HTTP request headers; idle clients
+// would otherwise hold a goroutine, a descriptor and a MaxConn slot forever.
+var handshakeTimeout = 10 * time.Second
+
 type BaseServer struct {
 	id           int
 	bridge       NetBridge

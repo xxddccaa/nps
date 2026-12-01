@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"ehang.io/nps/lib/cache"
 	"ehang.io/nps/lib/common"
@@ -48,7 +49,9 @@ func NewHttpsServer(l net.Listener, bridge NetBridge, useCache bool, cacheLen in
 func (https *HttpsServer) Start() error {
 
 	conn.Accept(https.listener, func(c net.Conn) {
+		_ = c.SetReadDeadline(time.Now().Add(handshakeTimeout))
 		serverName, rb := GetServerNameFromClientHello(c)
+		_ = c.SetReadDeadline(time.Time{})
 		if serverName == "" {
 			serverName = getFallbackServerName()
 			logs.Debug("https fallback server name result, remote addr %s, server name %q", c.RemoteAddr().String(), serverName)
