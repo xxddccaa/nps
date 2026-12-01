@@ -208,7 +208,35 @@ func (s *Bridge) GetHealthFromClient(id int, c *conn.Conn) {
 			})
 		}
 	}
-	s.DelClient(id)
+	s.delClientIfSignal(id, c)
+}
+
+// delClientIfSignal removes the client only while c is still its signal
+// connection. After npc reconnects, the replaced connection's health loop
+// exits as well and must not tear down the new session.
+func (s *Bridge) delClientIfSignal(id int, c *conn.Conn) {
+	v, ok := s.Client.Load(id)
+	if !ok {
+		c.Close()
+		return
+	}
+	cl := v.(*Client)
+	cl.mu.Lock()
+	if cl.signal != nil && cl.signal != c {
+		cl.mu.Unlock()
+		c.Close()
+		return
+	}
+	cl.signal = nil
+	removed := s.Client.CompareAndDelete(id, cl)
+	cl.mu.Unlock()
+	c.Close()
+	if !removed || file.GetDb().IsPubClient(id) {
+		return
+	}
+	if dc, err := file.GetDb().GetClient(id); err == nil {
+		s.CloseClient <- dc.Id
+	}
 }
 
 // 验证失败，返回错误验证flag，并且关闭连接
