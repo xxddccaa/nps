@@ -1,10 +1,17 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"ehang.io/nps/lib/version"
@@ -14,6 +21,180 @@ type updateTestTransport func(*http.Request) (*http.Response, error)
 
 func (transport updateTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	return transport(request)
+}
+
+type guiTestZipEntry struct {
+	name string
+	mode os.FileMode
+	data string
+}
+
+func makeGUIUpdateZip(testHandle *testing.T, entries []guiTestZipEntry) []byte {
+	testHandle.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	for _, entry := range entries {
+		header := &zip.FileHeader{Name: entry.name, Method: zip.Store}
+		header.SetMode(entry.mode)
+		output, err := writer.CreateHeader(header)
+		if err != nil {
+			testHandle.Fatal(err)
+		}
+		if _, err := io.WriteString(output, entry.data); err != nil {
+			testHandle.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		testHandle.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func TestGUIArchiveIntegrityAndIsolation(testHandle *testing.T) {
+	archive := makeGUIUpdateZip(testHandle, []guiTestZipEntry{{name: "npc-gui" + guiExeExt(), data: "new executable"}})
+	digest := fmt.Sprintf("%x", sha256.Sum256(archive))
+	assetName := guiAssetName()
+	validSums := digest + "  " + assetName + "\n"
+	testCases := []struct {
+		name      string
+		sums      string
+		missing   bool
+		httpError string
+		timeout   string
+		wantErr   bool
+	}{
+		{name: "verified archive", sums: validSums},
+		{name: "binary marker", sums: digest + " *" + assetName + "\r\n"},
+		{name: "missing manifest asset", missing: true, wantErr: true},
+		{name: "missing exact filename", sums: digest + "  ./" + assetName + "\n", wantErr: true},
+		{name: "invalid digest", sums: "invalid  " + assetName + "\n", wantErr: true},
+		{name: "extra columns", sums: validSums[:len(validSums)-1] + " extra\n", wantErr: true},
+		{name: "conflicting duplicate", sums: validSums + strings.Repeat("0", 64) + "  " + assetName + "\n", wantErr: true},
+		{name: "digest mismatch", sums: strings.Repeat("0", 64) + "  " + assetName + "\n", wantErr: true},
+		{name: "manifest HTTP error", sums: validSums, httpError: "SHA256SUMS", wantErr: true},
+		{name: "manifest timeout", sums: validSums, timeout: "SHA256SUMS", wantErr: true},
+		{name: "archive HTTP error", sums: validSums, httpError: assetName, wantErr: true},
+		{name: "archive timeout", sums: validSums, timeout: assetName, wantErr: true},
+	}
+	for _, testCase := range testCases {
+		testHandle.Run(testCase.name, func(testHandle *testing.T) {
+			tempRoot := testHandle.TempDir()
+			for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
+				testHandle.Setenv(variable, tempRoot)
+			}
+			executable := filepath.Join(tempRoot, "renamed-client")
+			if err := os.WriteFile(executable, []byte("original"), 0o755); err != nil {
+				testHandle.Fatal(err)
+			}
+			existingDir := filepath.Join(tempRoot, "npc-gui-update")
+			if err := os.Mkdir(existingDir, 0o700); err != nil {
+				testHandle.Fatal(err)
+			}
+			sentinel := filepath.Join(existingDir, "user-file")
+			if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
+				testHandle.Fatal(err)
+			}
+			release := &ghRelease{Assets: []ghAsset{{Name: assetName, BrowserDownloadURL: "https://example.test/release/" + assetName}}}
+			if !testCase.missing {
+				release.Assets = append(release.Assets, ghAsset{Name: "SHA256SUMS", BrowserDownloadURL: "https://example.test/release/SHA256SUMS"})
+			}
+			originalTransport := http.DefaultTransport
+			http.DefaultTransport = updateTestTransport(func(request *http.Request) (*http.Response, error) {
+				name := filepath.Base(request.URL.Path)
+				if name == testCase.timeout {
+					return nil, context.DeadlineExceeded
+				}
+				status := http.StatusOK
+				if name == testCase.httpError {
+					status = http.StatusServiceUnavailable
+				}
+				payload := archive
+				if name == "SHA256SUMS" {
+					payload = []byte(testCase.sums)
+				} else if name != assetName {
+					testHandle.Fatalf("unexpected download: %s", request.URL)
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(payload))}, nil
+			})
+			testHandle.Cleanup(func() { http.DefaultTransport = originalTransport })
+			err := installGUIRelease(release, executable)
+			if (err != nil) != testCase.wantErr {
+				testHandle.Fatalf("install error = %v, want error %v", err, testCase.wantErr)
+			}
+			contents, readErr := os.ReadFile(executable)
+			if readErr != nil {
+				testHandle.Fatal(readErr)
+			}
+			want := "new executable"
+			if testCase.wantErr {
+				want = "original"
+				if _, err := os.Stat(executable + ".old"); !os.IsNotExist(err) {
+					testHandle.Fatalf("failed download entered replacement: %v", err)
+				}
+			}
+			if string(contents) != want {
+				testHandle.Fatalf("executable = %q, want %q", contents, want)
+			}
+			if contents, err := os.ReadFile(sentinel); err != nil || string(contents) != "keep" {
+				testHandle.Fatalf("existing temporary files changed: %q, %v", contents, err)
+			}
+			leftovers, err := filepath.Glob(filepath.Join(tempRoot, "npc-gui-update-*"))
+			if err != nil || len(leftovers) != 0 {
+				testHandle.Fatalf("private update directories leaked: %v, %v", leftovers, err)
+			}
+		})
+	}
+}
+
+func TestGUIZipSafetyAndSelection(testHandle *testing.T) {
+	name := "npc-gui" + guiExeExt()
+	otherPlatform := "npc-gui.exe"
+	if guiExeExt() == ".exe" {
+		otherPlatform = "npc-gui"
+	}
+	testCases := []struct {
+		name    string
+		entries []guiTestZipEntry
+		wantErr bool
+	}{
+		{name: "nested executable", entries: []guiTestZipEntry{{name: "app/Contents/MacOS/" + name, data: "new executable"}}},
+		{name: "ignore renamed destination", entries: []guiTestZipEntry{{name: "renamed-client", data: "wrong"}, {name: name, data: "new executable"}}},
+		{name: "traversal", entries: []guiTestZipEntry{{name: "../" + name}}, wantErr: true},
+		{name: "backslash traversal", entries: []guiTestZipEntry{{name: "..\\" + name}}, wantErr: true},
+		{name: "absolute path", entries: []guiTestZipEntry{{name: "/" + name}}, wantErr: true},
+		{name: "drive path", entries: []guiTestZipEntry{{name: "C:/" + name}}, wantErr: true},
+		{name: "unsafe unrelated entry", entries: []guiTestZipEntry{{name: name}, {name: "../other"}}, wantErr: true},
+		{name: "directory executable", entries: []guiTestZipEntry{{name: name + "/", mode: os.ModeDir}}, wantErr: true},
+		{name: "symlink executable", entries: []guiTestZipEntry{{name: name, mode: os.ModeSymlink, data: "other"}}, wantErr: true},
+		{name: "wrong platform", entries: []guiTestZipEntry{{name: otherPlatform}}, wantErr: true},
+		{name: "renamed executable only", entries: []guiTestZipEntry{{name: "renamed-client"}}, wantErr: true},
+		{name: "duplicate executable", entries: []guiTestZipEntry{{name: "one/" + name}, {name: "two/" + name}}, wantErr: true},
+	}
+	for _, testCase := range testCases {
+		testHandle.Run(testCase.name, func(testHandle *testing.T) {
+			root := testHandle.TempDir()
+			archive := filepath.Join(root, "bundle.zip")
+			executable := filepath.Join(root, "renamed-client")
+			if err := os.WriteFile(archive, makeGUIUpdateZip(testHandle, testCase.entries), 0o600); err != nil {
+				testHandle.Fatal(err)
+			}
+			if err := os.WriteFile(executable, []byte("original"), 0o755); err != nil {
+				testHandle.Fatal(err)
+			}
+			err := replaceFromZip(archive, executable, root)
+			if (err != nil) != testCase.wantErr {
+				testHandle.Fatalf("ZIP error = %v, want error %v", err, testCase.wantErr)
+			}
+			want := "new executable"
+			if testCase.wantErr {
+				want = "original"
+			}
+			contents, err := os.ReadFile(executable)
+			if err != nil || string(contents) != want {
+				testHandle.Fatalf("selected executable = %q, want %q: %v", contents, want, err)
+			}
+		})
+	}
 }
 
 func mockGUIRelease(testHandle *testing.T, release ghRelease) {

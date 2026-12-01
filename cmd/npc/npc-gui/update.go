@@ -2,6 +2,9 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -125,27 +129,47 @@ func (a *App) DownloadAndInstallUpdate() error {
 		return fmt.Errorf("当前已是最新版本 %s，无需更新", version.VERSION)
 	}
 
+	exePath, err := getExecutablePath()
+	if err != nil {
+		return fmt.Errorf("获取当前程序路径失败: %w", err)
+	}
+	return installGUIRelease(rl, exePath)
+}
+
+func installGUIRelease(rl *ghRelease, exePath string) error {
 	assetName := guiAssetName()
 	asset, err := findAsset(rl, assetName)
 	if err != nil {
 		return err
 	}
-
+	checksumAsset, err := findAsset(rl, "SHA256SUMS")
+	if err != nil {
+		return fmt.Errorf("获取 SHA256SUMS 失败: %w", err)
+	}
+	if checksumAsset.BrowserDownloadURL == "" {
+		return errors.New("SHA256SUMS 下载地址为空")
+	}
 	slog.Info("开始下载更新包", "url", asset.BrowserDownloadURL)
 
-	exePath, err := getExecutablePath()
+	tempDir, err := os.MkdirTemp("", "npc-gui-update-")
 	if err != nil {
-		return fmt.Errorf("获取当前程序路径失败: %w", err)
+		return err
 	}
-
-	tempDir := filepath.Join(os.TempDir(), "npc-gui-update")
-	_ = os.RemoveAll(tempDir)
-	if err := os.MkdirAll(tempDir, 0o755); err != nil {
+	defer os.RemoveAll(tempDir)
+	checksumPath := filepath.Join(tempDir, "SHA256SUMS")
+	if err := downloadFile(checksumAsset.BrowserDownloadURL, checksumPath); err != nil {
+		return err
+	}
+	expectedDigest, err := readGUIChecksum(checksumPath, assetName)
+	if err != nil {
 		return err
 	}
 
 	zipPath := filepath.Join(tempDir, assetName)
 	if err := downloadFile(asset.BrowserDownloadURL, zipPath); err != nil {
+		return err
+	}
+	if err := verifyGUIArchive(zipPath, expectedDigest); err != nil {
 		return err
 	}
 
@@ -155,6 +179,73 @@ func (a *App) DownloadAndInstallUpdate() error {
 
 	slog.Info("更新完成，请重启程序生效")
 	return nil
+}
+
+func readGUIChecksum(checksumPath, assetName string) ([]byte, error) {
+	info, err := os.Stat(checksumPath)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > 1<<20 {
+		return nil, errors.New("SHA256SUMS 文件过大")
+	}
+	contents, err := os.ReadFile(checksumPath)
+	if err != nil {
+		return nil, err
+	}
+	var expected []byte
+	for _, line := range strings.Split(string(contents), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			return nil, errors.New("SHA256SUMS 格式非法")
+		}
+		digest, err := hex.DecodeString(fields[0])
+		if err != nil || len(digest) != sha256.Size {
+			return nil, errors.New("SHA256SUMS 校验值非法")
+		}
+		if strings.TrimPrefix(fields[1], "*") != assetName {
+			continue
+		}
+		if expected != nil && !bytes.Equal(expected, digest) {
+			return nil, fmt.Errorf("SHA256SUMS 中 %s 的校验值冲突", assetName)
+		}
+		expected = digest
+	}
+	if expected == nil {
+		return nil, fmt.Errorf("SHA256SUMS 缺少 %s 的校验值", assetName)
+	}
+	return expected, nil
+}
+
+func verifyGUIArchive(zipPath string, expectedDigest []byte) error {
+	archive, err := os.Open(zipPath)
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	digest := sha256.New()
+	if _, err := io.Copy(digest, archive); err != nil {
+		return err
+	}
+	if !bytes.Equal(digest.Sum(nil), expectedDigest) {
+		return errors.New("更新包 SHA256 校验失败")
+	}
+	return nil
+}
+
+func safeGUIArchivePath(name string) bool {
+	if name == "" || path.IsAbs(name) || strings.ContainsAny(name, "\\:\x00") {
+		return false
+	}
+	for _, component := range strings.Split(name, "/") {
+		if component == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // RestartApp 重启当前程序（更新完成后调用）
@@ -209,13 +300,20 @@ func replaceFromZip(zipPath, exePath, tempDir string) error {
 	}
 	defer zr.Close()
 
-	exeBase := filepath.Base(exePath)
+	exeBase := "npc-gui" + guiExeExt()
 	var found *zip.File
-	for _, f := range zr.File {
-		name := filepath.Base(f.Name)
-		if strings.EqualFold(name, exeBase) || strings.EqualFold(name, "npc-gui") || strings.EqualFold(name, "npc-gui.exe") {
-			found = f
-			break
+	for _, entry := range zr.File {
+		if !safeGUIArchivePath(entry.Name) {
+			return fmt.Errorf("更新包路径不安全: %s", entry.Name)
+		}
+		if path.Base(entry.Name) == exeBase {
+			if !entry.Mode().IsRegular() {
+				return fmt.Errorf("更新包可执行文件不是普通文件: %s", entry.Name)
+			}
+			if found != nil {
+				return fmt.Errorf("更新包包含多个可执行文件 %s", exeBase)
+			}
+			found = entry
 		}
 	}
 	if found == nil {
@@ -237,7 +335,9 @@ func replaceFromZip(zipPath, exePath, tempDir string) error {
 		out.Close()
 		return err
 	}
-	out.Close()
+	if err := out.Close(); err != nil {
+		return err
+	}
 	chmodExecutable(newBin, 0o755)
 
 	return replaceExecutableFile(newBin, exePath)
