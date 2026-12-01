@@ -11,9 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
-	"ehang.io/nps/client"
 	"ehang.io/nps/lib/version"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -46,34 +44,7 @@ type ConnectionLog struct {
 var (
 	shortcuts   []ShortClient
 	shortcutsMu sync.Mutex
-
-	// 改为用 context 管理内置客户端，而不是外部进程
-	running           = make(map[string]context.CancelFunc)
-	clients           = make(map[string]rpcClient)
-	clientErrors      = make(map[string]string) // 存储客户端连接错误信息
-	clientConnected   = make(map[string]bool)   // 存储客户端连接状态 (true=connected)
-	clientAttempted   = make(map[string]bool)   // 存储客户端是否尝试过连接
-	statusMu          sync.Mutex                // 状态锁
-	runningMu         sync.Mutex
-	disconnectTimeout = 60
-	connType          = "tcp"
 )
-
-// rpcClient is the part of client.TRPClient the GUI drives; tests substitute a fake.
-type rpcClient interface {
-	Start()
-	Close()
-	IsConnected() bool
-}
-
-var newRPCClient = func(server, vkey string, tlsEnable bool, logger client.Logger) rpcClient {
-	instance := client.NewRPClient(server, vkey, connType, "", nil, disconnectTimeout)
-	instance.SetTlsEnable(tlsEnable)
-	instance.SetLogger(logger)
-	return instance
-}
-
-var reconnectDelay = 5 * time.Second
 
 func NewApp(app *application.App, window *application.WebviewWindow) *App {
 	return &App{app: app, window: window}
@@ -112,6 +83,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 
 func (a *App) ServiceShutdown() error {
 	setQuitting()
+	stopAllClients()
 	closeAllLogStores()
 	if a.tray != nil {
 		a.tray.Destroy()
@@ -461,62 +433,24 @@ func (a *App) AddShortcutFromBase64(s string) error {
 func (a *App) GetShortcuts() ([]ShortClient, error) {
 	loadShortcuts()
 	shortcutsMu.Lock()
-	defer shortcutsMu.Unlock()
-	// populate running state
 	res := make([]ShortClient, len(shortcuts))
-	runningMu.Lock()
-	statusMu.Lock()
-	defer runningMu.Unlock()
-	defer statusMu.Unlock()
+	copy(res, shortcuts)
+	shortcutsMu.Unlock()
 
-	for i, sc := range shortcuts {
-		key := sc.Addr + "|" + sc.Key
-		sc.Running = false
-		sc.Status = "stopped"
-		sc.Error = ""
-
-		// 检查客户端是否在 running map 中
-		if _, ok := running[key]; ok {
-			// 客户端正在运行（或重连中）
-			if isConnected, ok := clientConnected[key]; ok && isConnected {
-				// 连接成功
-				sc.Status = "connected"
-				sc.Running = true
-			} else if _, attempted := clientAttempted[key]; attempted {
-				// 尝试过连接但失败，显示为"连接中"（正在重连）
-				sc.Status = "connecting"
-				if errMsg, ok := clientErrors[key]; ok && errMsg != "" {
-					sc.Error = errMsg
-				}
-			} else {
-				// 刚启动，还未尝试连接
-				sc.Status = "connecting"
-			}
+	for i := range res {
+		res[i].Running = false
+		res[i].Status = "stopped"
+		res[i].Error = ""
+		if run := lookupClientRun(res[i].Addr + "|" + res[i].Key); run != nil {
+			res[i].Status, res[i].Error = run.snapshot()
+			res[i].Running = res[i].Status == "connected"
 		}
-		res[i] = sc
 	}
 	return res, nil
 }
 
 func (a *App) RemoveShortcut(name, addr, key string) error {
-	// stop if running
-	id := addr + "|" + key
-	runningMu.Lock()
-	if cancel, ok := running[id]; ok {
-		cancel()
-		delete(running, id)
-		// 也要关闭客户端
-		if rpcClient, ok := clients[id]; ok {
-			rpcClient.Close()
-			delete(clients, id)
-		}
-	}
-	statusMu.Lock()
-	delete(clientErrors, id)
-	delete(clientConnected, id)
-	delete(clientAttempted, id)
-	statusMu.Unlock()
-	runningMu.Unlock()
+	stopClientRun(addr + "|" + key)
 
 	// remove from slice
 	shortcutsMu.Lock()
@@ -539,185 +473,18 @@ func (a *App) RemoveShortcut(name, addr, key string) error {
 func (a *App) ToggleClient(name, addr, key string, tls bool, runningState bool) error {
 	id := addr + "|" + key
 	slog.Info("ToggleClient called", "name", name, "addr", addr, "tls", tls, "runningState", runningState)
-	runningMu.Lock()
-	defer runningMu.Unlock()
 	if runningState {
-		// start npc client in goroutine
-		if _, ok := running[id]; !ok {
+		if startClientRun(id, addr, key, tls) {
 			slog.Info("Starting NPC client", "id", id)
-			ctx, cancel := context.WithCancel(context.Background())
-			running[id] = cancel
-			// 清除之前的状态
-			statusMu.Lock()
-			delete(clientErrors, id)
-			clientConnected[id] = false
-			delete(clientAttempted, id)
-			statusMu.Unlock()
-			go startNpcClientWithContext(ctx, id, addr, key, tls)
 		} else {
 			slog.Info("Client already running", "id", id)
 		}
+	} else if stopClientRun(id) {
+		slog.Info("Stopping NPC client", "id", id)
 	} else {
-		// stop the client
-		if cancel, ok := running[id]; ok {
-			slog.Info("Stopping NPC client", "id", id)
-			cancel()
-			delete(running, id)
-			// 清除状态
-			statusMu.Lock()
-			delete(clientErrors, id)
-			delete(clientConnected, id)
-			delete(clientAttempted, id)
-			statusMu.Unlock()
-			// 也要关闭客户端
-			if rpcClient, ok := clients[id]; ok {
-				rpcClient.Close()
-				delete(clients, id)
-			}
-		} else {
-			slog.Info("Client not running, nothing to stop", "id", id)
-		}
+		slog.Info("Client not running, nothing to stop", "id", id)
 	}
 	return nil
-}
-
-// startNpcClient 在 goroutine 中启动 npc 客户端（内置，不是外部进程）
-func startNpcClient(id, server, vkey string, tlsEnable bool) {
-	ctx, cancel := context.WithCancel(context.Background())
-	runningMu.Lock()
-	running[id] = cancel
-	runningMu.Unlock()
-
-	startNpcClientWithContext(ctx, id, server, vkey, tlsEnable)
-}
-
-// startNpcClientWithContext 在给定的 context 中运行 npc 客户端
-func startNpcClientWithContext(ctx context.Context, id, server, vkey string, tlsEnable bool) {
-	// 为该客户端准备日志存储（内存缓冲 + 独立日志文件）
-	store := getClientLogStore(id)
-	clientLogger := &trpcLogger{store: store}
-
-	clientLogger.Info("启动 NPC 客户端: server=%s, vkey=%s, tls=%v", server, vkey, tlsEnable)
-
-	for {
-		select {
-		case <-ctx.Done():
-			clientLogger.Info("停止 NPC 客户端")
-			statusMu.Lock()
-			delete(clientConnected, id)
-			delete(clientAttempted, id)
-			delete(clientErrors, id)
-			statusMu.Unlock()
-			runningMu.Lock()
-			if rpcClient, ok := clients[id]; ok {
-				rpcClient.Close()
-				delete(clients, id)
-			}
-			runningMu.Unlock()
-			return
-		default:
-		}
-
-		clientLogger.Info("连接服务器")
-
-		// 重置连接状态，准备新的连接尝试
-		statusMu.Lock()
-		clientConnected[id] = false
-		statusMu.Unlock()
-
-		rpcClient := newRPCClient(server, vkey, tlsEnable, clientLogger)
-
-		// 将客户端保存到全局 map
-		runningMu.Lock()
-		clients[id] = rpcClient
-		runningMu.Unlock()
-
-		// 启动连接监听器（每次重连都启动）
-		go monitorFirstConnection(ctx, id, rpcClient)
-
-		// 在后台监听 context 取消事件
-		go func() {
-			select {
-			case <-ctx.Done():
-				clientLogger.Info("Context 已取消，关闭客户端")
-				rpcClient.Close()
-			}
-		}()
-
-		rpcClient.Start()
-
-		// 检查 context 是否已取消
-		select {
-		case <-ctx.Done():
-			clientLogger.Info("停止 NPC 客户端")
-			statusMu.Lock()
-			delete(clientConnected, id)
-			delete(clientAttempted, id)
-			delete(clientErrors, id)
-			statusMu.Unlock()
-			runningMu.Lock()
-			if rpcClient, ok := clients[id]; ok {
-				rpcClient.Close()
-				delete(clients, id)
-			}
-			runningMu.Unlock()
-			return
-		case <-time.After(reconnectDelay):
-			// 继续重新连接
-		}
-	}
-}
-
-// monitorFirstConnection 监听连接的结果，持续检查连接状态
-func monitorFirstConnection(ctx context.Context, id string, rpcClient rpcClient) {
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-
-	initialTimeout := time.After(5 * time.Second)
-	connected := false
-
-	clientLogger := &trpcLogger{store: getClientLogStore(id)}
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-initialTimeout:
-			if !connected {
-				statusMu.Lock()
-				clientAttempted[id] = true // 标记为已尝试
-				clientConnected[id] = false
-				clientErrors[id] = "连接服务器失败，正在重新连接..."
-				statusMu.Unlock()
-				clientLogger.Error("连接服务器失败 (timeout)，将自动重连")
-			}
-			// 即使超时，也继续监听连接状态变化
-		case <-ticker.C:
-			// 检查连接是否成功
-			isNowConnected := rpcClient.IsConnected()
-			if isNowConnected {
-				if !connected {
-					statusMu.Lock()
-					clientAttempted[id] = true
-					clientConnected[id] = true
-					delete(clientErrors, id)
-					statusMu.Unlock()
-					clientLogger.Info("客户端连接成功")
-					connected = true
-				}
-			} else {
-				// 如果已连接但现在断开，标记为断开状态
-				if connected {
-					statusMu.Lock()
-					clientConnected[id] = false
-					clientErrors[id] = "连接已断开，正在重新连接..."
-					statusMu.Unlock()
-					clientLogger.Warn("客户端连接已断开")
-					connected = false
-				}
-			}
-		}
-	}
 }
 
 // GetConnectionLogs 获取指定客户端的连接日志（直接读内存缓冲，无需解析文件）
