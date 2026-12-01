@@ -79,7 +79,7 @@ func TestConfigChannelCannotOverwriteExistingClient(t *testing.T) {
 	if err != nil || got != victim || got.VerifyKey != "victim-vkey-0001" {
 		t.Fatalf("victim client replaced: %+v, %v", got, err)
 	}
-	if created.VerifyKey == victim.VerifyKey || created.Id == victim.Id || created.ConfigConnAllow || created.MaxTunnelNum != 0 || created.IpWhite ||
+	if created.VerifyKey == victim.VerifyKey || created.Id == victim.Id || created.ConfigConnAllow || created.MaxTunnelNum != file.DefaultConfigModeMaxTunnelNum || created.IpWhite ||
 		created.NoDisplay || len(created.BlackIpList) != 0 || created.Flow.InletFlow != 0 {
 		t.Fatalf("privileged fields accepted: %+v", created)
 	}
@@ -254,4 +254,25 @@ func TestConfigChannelHostIgnoresForgedId(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A client self-registered over the public vkey has no admin-set quota, so
+// MaxTunnelNum=0 ("unlimited") would let one channel open listeners without
+// bound by sending the per-request port range repeatedly.
+func TestConfigChannelRegisteredClientHasDefaultTunnelLimit(t *testing.T) {
+	tb := newTestBridge(t)
+	pub := newPubClient(t, "cfg-pub-quota")
+	npc := tb.startConfig(t, true, pub)
+	created := npc.registerClient(&file.Client{Remark: "quota", Cnf: &file.Config{}, Flow: &file.Flow{}, MaxTunnelNum: 0})
+	if created.MaxTunnelNum != file.DefaultConfigModeMaxTunnelNum || created.MaxTunnelNum <= 0 {
+		t.Fatalf("registered client MaxTunnelNum = %d, want %d", created.MaxTunnelNum, file.DefaultConfigModeMaxTunnelNum)
+	}
+
+	created.MaxTunnelNum = 2
+	for i := 0; i < 2; i++ {
+		npc.send(common.NEW_HOST, &file.Host{Host: "quota" + strconv.Itoa(i) + ".example.test", Target: &file.Target{TargetStr: "127.0.0.1:80"}})
+		npc.mustReply(true)
+	}
+	npc.send(common.NEW_HOST, &file.Host{Host: "quota-extra.example.test", Target: &file.Target{TargetStr: "127.0.0.1:80"}})
+	npc.mustReply(false)
 }

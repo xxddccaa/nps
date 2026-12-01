@@ -96,6 +96,11 @@ func IsUserTunnelMode(mode string) bool {
 	return userTunnelModes[mode]
 }
 
+// DefaultConfigModeMaxTunnelNum caps clients that registered themselves over
+// the public vkey. It matches the per-request port range limit, so one channel
+// cannot open listeners without bound; admins can still raise it per client.
+const DefaultConfigModeMaxTunnelNum = 1000
+
 // NewConfigModeClient builds the temporary client registered by npc's
 // config-file mode. Only the fields npc sends (lib/config dealCommon) are kept:
 // the rest, such as Id or ConfigConnAllow, is admin-controlled and must not be
@@ -109,6 +114,7 @@ func NewConfigModeClient(in *Client) *Client {
 	c.WebPassword = html.EscapeString(in.WebPassword)
 	c.RateLimit = in.RateLimit
 	c.MaxConn = in.MaxConn
+	c.MaxTunnelNum = DefaultConfigModeMaxTunnelNum
 	if in.Cnf != nil {
 		c.Cnf.U = html.EscapeString(in.Cnf.U)
 		c.Cnf.P = html.EscapeString(in.Cnf.P)

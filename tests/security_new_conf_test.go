@@ -70,7 +70,7 @@ func TestSecurityNewConfCannotTakeOverClients(t *testing.T) {
 		}
 		for field, want := range map[string]any{
 			"ConfigConnAllow": false, "NoDisplay": false, "NoStore": true, "Status": true,
-			"MaxTunnelNum": float64(0), "ExpireTime": "", "IpWhite": false,
+			"MaxTunnelNum": float64(1000), "ExpireTime": "", "IpWhite": false,
 		} {
 			if row[field] != want {
 				t.Errorf("registered client %s = %v, want %v (attacker-supplied value must not stick)", field, row[field], want)

@@ -17,8 +17,8 @@ import (
 const maxPortsPerTaskInServer = 1000
 
 // TestSecurityPublicClientTunnelQuota registers one client over the public key
-// and opens one tunnel per request. The client's MaxTunnelNum is 0, which the
-// server reads as unlimited.
+// and opens one tunnel per request; the server must stop at its default
+// per-client cap instead of treating the unset MaxTunnelNum as unlimited.
 func TestSecurityPublicClientTunnelQuota(t *testing.T) {
 	t.Parallel()
 	e := newSecurityEnv(t, securityOptions{})
@@ -51,7 +51,7 @@ func TestSecurityPublicClientTunnelQuota(t *testing.T) {
 		t.Fatalf("existing data changed:%s", d)
 	}
 	if accepted > maxPortsPerTaskInServer {
-		knownDefect(t, "one client registered with the public vkey opened %d tunnels (and as many server listeners) over a single config channel; MaxTunnelNum=0 means unlimited, so the %d-port bound on one request is bypassed by sending several requests",
+		t.Fatalf("one client registered with the public vkey opened %d tunnels (and as many server listeners) over a single config channel; the %d-port bound on one request is bypassed by sending several requests",
 			accepted, maxPortsPerTaskInServer)
 	}
 }
