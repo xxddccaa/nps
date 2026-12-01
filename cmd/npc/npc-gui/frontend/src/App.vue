@@ -147,7 +147,13 @@
               </div>
               <div class="info-row">
                 <span class="label">密钥</span>
-                <span class="value mono">{{ client.key }}</span>
+                <span class="value mono">{{ maskKey(client.key) }}</span>
+                <button class="btn btn-ghost btn-icon btn-copy" title="复制密钥" @click="copyKey(client)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
               </div>
               <div class="info-row">
                 <span class="label">TLS</span>
@@ -385,6 +391,8 @@ import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 import { App as AppAPI } from '../bindings/npc-gui/index.js'
 import { getClientId, parseShortcutCommand, validateManualShortcut } from './lib/clients.js'
 import { mergeLogs } from './lib/logs.js'
+import { copyText } from './lib/clipboard.js'
+import { maskKey } from './lib/mask.js'
 import { createVisibilityPoller } from './lib/polling.js'
 import { normalizeSettings } from './lib/settings.js'
 import { getStatusLabel, isClientActive, statusBadgeClass } from './lib/status.js'
@@ -872,6 +880,16 @@ export default {
       }
     }
 
+    const copyKey = async (client) => {
+      try {
+        await copyText(client.key)
+        showMessage('密钥已复制', 'success')
+      } catch (error) {
+        console.error('复制密钥失败:', error)
+        showMessage('复制失败: ' + extractErrorMessage(error), 'error')
+      }
+    }
+
     const removeClient = async (client) => {
       const confirmed = await confirmDialog(`确定要删除 "${client.name}" 吗？`)
       if (!confirmed) return
@@ -1239,6 +1257,8 @@ export default {
       confirmCancel,
       addConnection,
       removeClient,
+      copyKey,
+      maskKey,
       toggleClient,
       getStatusLabel,
       statusBadgeClass,
@@ -1588,6 +1608,12 @@ body {
 
 .btn-icon svg {
   flex-shrink: 0;
+}
+
+.btn-copy {
+  width: 24px;
+  height: 24px;
+  align-self: center;
 }
 
 .btn-sm {

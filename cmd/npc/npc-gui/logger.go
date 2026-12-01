@@ -32,7 +32,9 @@ func initAppLogger() {
 	logs.SetLevel(logs.LevelDebug)
 
 	var w io.Writer = os.Stderr
-	if fw, err := newRotatingFileWriter(filepath.Join(getLogsPath(), "npc-gui.log")); err == nil {
+	appLog := filepath.Join(getLogsPath(), "npc-gui.log")
+	scrubAppLogs(appLog)
+	if fw, err := newRotatingFileWriter(appLog); err == nil {
 		w = io.MultiWriter(fw, os.Stderr)
 	}
 	logger := slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -59,10 +61,12 @@ func newRotatingFileWriter(path string) (*rotatingFileWriter, error) {
 }
 
 func (w *rotatingFileWriter) open() error {
-	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
+	// Files created by earlier versions are world-readable; OpenFile only applies the mode on creation.
+	_ = f.Chmod(0o600)
 	st, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
@@ -113,7 +117,7 @@ func (w *rotatingFileWriter) truncate() error {
 		_ = w.file.Close()
 		w.file = nil
 	}
-	f, err := os.Create(w.path)
+	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -172,6 +176,7 @@ func (r *ringBuffer) reset() {
 type clientLogStore struct {
 	mu       sync.Mutex
 	clientId string
+	secret   string
 	ring     *ringBuffer
 	file     *rotatingFileWriter
 }
@@ -179,9 +184,13 @@ type clientLogStore struct {
 func newClientLogStore(clientId string) *clientLogStore {
 	s := &clientLogStore{
 		clientId: clientId,
+		secret:   secretOfClientID(clientId),
 		ring:     newRingBuffer(logBufferCap),
 	}
-	if fw, err := newRotatingFileWriter(getClientLogFilePath(clientId)); err == nil {
+	path := getClientLogFilePath(clientId)
+	migrateLegacyClientLogs(clientId, path)
+	scrubClientLogs(path, s.secret)
+	if fw, err := newRotatingFileWriter(path); err == nil {
 		s.file = fw
 		s.loadHistoryLocked()
 	}
@@ -210,6 +219,9 @@ func (s *clientLogStore) loadHistoryLocked() {
 	for _, line := range lines {
 		var e ConnectionLog
 		if json.Unmarshal([]byte(line), &e) == nil && e.Message != "" {
+			// The id is not persisted (it embeds the key); the store knows whose log this is.
+			e.ClientId = s.clientId
+			e.Message = redactLogMessage(e.Message, s.secret)
 			s.ring.add(e)
 		}
 	}
@@ -217,7 +229,7 @@ func (s *clientLogStore) loadHistoryLocked() {
 
 // log 写入一条日志：先入内存缓冲，再持久化到 JSON Lines 文件。
 func (s *clientLogStore) log(level, format string, v ...interface{}) {
-	msg := fmt.Sprintf(format, v...)
+	msg := redactLogMessage(fmt.Sprintf(format, v...), s.secret)
 	logType := level
 	if level == "info" && isSuccessMessage(msg) {
 		logType = "success"
@@ -232,7 +244,9 @@ func (s *clientLogStore) log(level, format string, v ...interface{}) {
 	defer s.mu.Unlock()
 	s.ring.add(e)
 	if s.file != nil {
-		if line, err := json.Marshal(e); err == nil {
+		persisted := e
+		persisted.ClientId = ""
+		if line, err := json.Marshal(persisted); err == nil {
 			_, _ = s.file.Write(append(line, '\n'))
 		}
 	}

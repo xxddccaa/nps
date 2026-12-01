@@ -3,6 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { JSDOM } from 'jsdom'
 import { App as AppAPI } from '../bindings/npc-gui/index.js'
 import App from './App.vue'
+import { copyText } from './lib/clipboard.js'
+
+vi.mock('./lib/clipboard.js', () => ({ copyText: vi.fn().mockResolvedValue(undefined) }))
 
 vi.mock('../bindings/npc-gui/index.js', () => ({
   App: {
@@ -114,6 +117,30 @@ describe('App helper integration', () => {
     expect(wrapper.vm.message).toBeNull()
     errorSpy.mockRestore()
     AppAPI.GetShortcuts.mockResolvedValue([{ name: 'test', addr: 'server', key: 'secret', status: 'stopped', tls: false }])
+  })
+
+  it('masks the key on the card and copies the real key on demand', async () => {
+    AppAPI.GetShortcuts.mockResolvedValueOnce([{ name: 'test', addr: 'server:8024', key: '0123456789abcdef', status: 'stopped', tls: false }])
+    wrapper = mount(App)
+    await flushPromises()
+    const card = wrapper.find('.client-card')
+    expect(card.text()).not.toContain('0123456789abcdef')
+    expect(card.text()).not.toContain('23456789ab')
+    expect(card.text()).toContain('01••••••••ef')
+    await card.find('.btn-copy').trigger('click')
+    await flushPromises()
+    expect(copyText).toHaveBeenCalledWith('0123456789abcdef')
+    expect(wrapper.vm.message).toEqual({ text: '密钥已复制', type: 'success' })
+  })
+
+  it('tells the user when copying fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    copyText.mockRejectedValueOnce(new Error('denied'))
+    wrapper = mount(App)
+    await flushPromises()
+    await wrapper.vm.copyKey({ key: 'secret' })
+    expect(wrapper.vm.message).toEqual({ text: '复制失败: denied', type: 'error' })
+    errorSpy.mockRestore()
   })
 
   it('adds and connects a quick command, forwarding the trimmed text to the backend', async () => {

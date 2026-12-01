@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"ehang.io/nps/lib/version"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -85,21 +83,6 @@ func getLogsPath() string {
 	logsDir := defaultLogDir()
 	_ = os.MkdirAll(logsDir, 0o700)
 	return logsDir
-}
-
-// getClientLogFilePath 获取客户端的独立日志文件路径
-func getClientLogFilePath(vkey string) string {
-	logsDir := getLogsPath()
-	// 如果传入的是包含 addr|vkey 的 id，则提取最后一段作为 vkey
-	if strings.Contains(vkey, "|") {
-		parts := strings.Split(vkey, "|")
-		vkey = parts[len(parts)-1]
-	}
-	// 进一步替换可能在 vkey 中出现的不适合作为文件名的字符
-	vkey = strings.ReplaceAll(vkey, ":", "-")
-	vkey = strings.ReplaceAll(vkey, "\\", "-")
-	vkey = strings.ReplaceAll(vkey, "/", "-")
-	return filepath.Join(logsDir, fmt.Sprintf("npc-client-%s.log", vkey))
 }
 
 // GetGuiSettings 返回生效的设置；开机启动开关以系统实际状态为准
@@ -323,14 +306,14 @@ func (a *App) ToggleClient(name, addr, key string, tls bool, runningState bool) 
 	recordClientIntent(id, runningState)
 	if runningState {
 		if startClientRun(id, addr, key, tls) {
-			slog.Info("Starting NPC client", "id", id)
+			slog.Info("Starting NPC client", "addr", addr)
 		} else {
-			slog.Info("Client already running", "id", id)
+			slog.Info("Client already running", "addr", addr)
 		}
 	} else if stopClientRun(id) {
-		slog.Info("Stopping NPC client", "id", id)
+		slog.Info("Stopping NPC client", "addr", addr)
 	} else {
-		slog.Info("Client not running, nothing to stop", "id", id)
+		slog.Info("Client not running, nothing to stop", "addr", addr)
 	}
 	return nil
 }

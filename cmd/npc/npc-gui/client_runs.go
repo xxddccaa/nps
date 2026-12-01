@@ -136,7 +136,7 @@ func lookupClientRun(id string) *clientRun {
 func (r *clientRun) loop(ctx context.Context, server, vkey string, tlsEnable bool) {
 	defer close(r.done)
 	logger := &trpcLogger{store: getClientLogStore(r.id)}
-	logger.Info("启动 NPC 客户端: server=%s, vkey=%s, tls=%v", server, vkey, tlsEnable)
+	logger.Info("启动 NPC 客户端: server=%s, tls=%v", server, tlsEnable)
 	defer logger.Info("停止 NPC 客户端")
 
 	for ctx.Err() == nil {
