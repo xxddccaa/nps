@@ -157,11 +157,7 @@ func (s *IndexController) Add() {
 			s.AjaxErr("The number of tunnels exceeds the limit")
 			return
 		}
-		if err := file.GetDb().NewTask(t); err != nil {
-			s.AjaxErr(err.Error())
-			return
-		}
-		if err := server.AddTask(t); err != nil {
+		if err := addTunnel(t); err != nil {
 			s.AjaxErr(err.Error())
 			return
 		}
@@ -205,11 +201,7 @@ func (s *IndexController) Copy() {
 			s.AjaxErr("The number of tunnels exceeds the limit")
 			return
 		}
-		if err := file.GetDb().NewTask(newTask); err != nil {
-			s.AjaxErr(err.Error())
-			return
-		}
-		if err := server.AddTask(newTask); err != nil {
+		if err := addTunnel(newTask); err != nil {
 			s.AjaxErr(err.Error())
 			return
 		}
@@ -228,6 +220,17 @@ func (s *IndexController) GetOneTunnel() {
 	}
 	s.Data["json"] = data
 	s.ServeJSON()
+}
+
+func addTunnel(tunnel *file.Tunnel) error {
+	if err := file.GetDb().NewTask(tunnel); err != nil {
+		return err
+	}
+	if err := server.AddTask(tunnel); err != nil {
+		file.GetDb().DelTask(tunnel.Id)
+		return err
+	}
+	return nil
 }
 func (s *IndexController) Edit() {
 	id := s.GetIntNoErr("id")
