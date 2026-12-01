@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ehang.io/nps/lib/file"
+	"ehang.io/nps/server"
 )
 
 func freePort(t *testing.T) int {
@@ -57,7 +58,7 @@ func TestEditTunnelRejectsInternalModes(t *testing.T) {
 	if err := file.GetDb().NewTask(tl); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = file.GetDb().DelTask(tl.Id) })
+	t.Cleanup(func() { _ = server.DelTask(tl.Id) })
 	r := ajax(t, loginAdmin(t), "/index/edit", url.Values{
 		"id": {strconv.Itoa(tl.Id)}, "type": {"httpHostServer"}, "port": {strconv.Itoa(port)},
 		"target": {"127.0.0.1:22"}, "client_id": {strconv.Itoa(cl.Id)}, "remark": {"x"},

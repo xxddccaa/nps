@@ -128,6 +128,21 @@ func (s *BaseController) error() {
 	s.TplName = "public/error.html"
 }
 
+// isAdmin reports whether the session belongs to the administrator.
+func (s *BaseController) isAdmin() bool {
+	admin, _ := s.GetSession("isAdmin").(bool)
+	return admin
+}
+
+// localProxyParam reads the local_proxy flag, which only the administrator
+// may set: it makes nps dial the target itself instead of going through npc.
+func (s *BaseController) localProxyParam(current bool) bool {
+	if !s.isAdmin() {
+		return current
+	}
+	return s.GetBoolNoErr("local_proxy")
+}
+
 // getEscapeString
 func (s *BaseController) getEscapeString(key string) string {
 	return html.EscapeString(s.GetString(key))

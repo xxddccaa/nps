@@ -430,8 +430,9 @@ func (s *Bridge) register(c *conn.Conn) {
 }
 
 func (s *Bridge) SendLinkInfo(clientId int, link *conn.Link, t *file.Tunnel) (target net.Conn, err error) {
-	//if the proxy type is local
-	if link.LocalProxy {
+	// Dialling from the server itself reaches its own network, so it also
+	// requires the global switch, whatever the stored task says.
+	if link.LocalProxy && file.GetDb().GetGlobalSettings().AllowLocalProxy {
 		target, err = net.Dial("tcp", link.Host)
 		return
 	}
@@ -592,6 +593,8 @@ loop:
 			if h.Location == "" {
 				h.Location = "/"
 			}
+			// npc config files cannot request server-side dialling.
+			h.Target.LocalProxy = false
 			if !client.HasHost(h) {
 				if file.GetDb().IsHostExist(h) {
 					fail = true
@@ -631,6 +634,7 @@ loop:
 					tl.ServerIp = t.ServerIp
 					if len(ports) == 1 {
 						tl.Target = t.Target
+						tl.Target.LocalProxy = false
 						tl.Remark = t.Remark
 					} else {
 						tl.Remark = t.Remark + "_" + strconv.Itoa(tl.Port)

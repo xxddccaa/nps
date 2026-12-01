@@ -119,7 +119,7 @@ func (s *IndexController) Add() {
 			Port:         s.GetIntNoErr("port"),
 			ServerIp:     s.getEscapeString("server_ip"),
 			Mode:         s.getEscapeString("type"),
-			Target:       &file.Target{TargetStr: s.getEscapeString("target"), LocalProxy: s.GetBoolNoErr("local_proxy")},
+			Target:       &file.Target{TargetStr: s.getEscapeString("target"), LocalProxy: s.localProxyParam(false)},
 			Status:       true,
 			Remark:       s.getEscapeString("remark"),
 			Password:     s.getEscapeString("password"),
@@ -275,6 +275,7 @@ func (s *IndexController) Edit() {
 				}
 			}
 			t.ServerIp = s.getEscapeString("server_ip")
+			localProxy := s.localProxyParam(t.Target != nil && t.Target.LocalProxy)
 			t.Target = &file.Target{TargetStr: target}
 			t.Password = password
 			t.Id = id
@@ -282,7 +283,7 @@ func (s *IndexController) Edit() {
 			t.ProtoVersion = s.getEscapeString("proto_version")
 			t.StripPre = s.getEscapeString("strip_pre")
 			t.Remark = s.getEscapeString("remark")
-			t.Target.LocalProxy = s.GetBoolNoErr("local_proxy")
+			t.Target.LocalProxy = localProxy
 			if s.GetString("flow_inlet") != "" {
 				t.Flow.InletFlow = int64(s.GetIntNoErr("flow_inlet"))
 			}
@@ -408,7 +409,7 @@ func (s *IndexController) AddHost() {
 		}
 		h := &file.Host{
 			Host:         host,
-			Target:       &file.Target{TargetStr: target, LocalProxy: s.GetBoolNoErr("local_proxy")},
+			Target:       &file.Target{TargetStr: target, LocalProxy: s.localProxyParam(false)},
 			HeaderChange: s.getEscapeString("header"),
 			HostChange:   s.getEscapeString("hostchange"),
 			Remark:       s.getEscapeString("remark"),
@@ -486,6 +487,7 @@ func (s *IndexController) EditHost() {
 				h.Client = client
 			}
 			h.Host = host
+			localProxy := s.localProxyParam(h.Target != nil && h.Target.LocalProxy)
 			h.Target = &file.Target{TargetStr: target}
 			h.HeaderChange = s.getEscapeString("header")
 			h.HostChange = s.getEscapeString("hostchange")
@@ -494,7 +496,7 @@ func (s *IndexController) EditHost() {
 			h.Scheme = s.getEscapeString("scheme")
 			h.KeyFilePath = s.getEscapeString("key_file_path")
 			h.CertFilePath = s.getEscapeString("cert_file_path")
-			h.Target.LocalProxy = s.GetBoolNoErr("local_proxy")
+			h.Target.LocalProxy = localProxy
 			h.AutoHttps = s.GetBoolNoErr("AutoHttps")
 
 			if h.Scheme == "http" {
