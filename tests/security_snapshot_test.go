@@ -325,18 +325,6 @@ func httpViaProxy(proxyAddr, host, path string) (string, error) {
 	return string(b), err
 }
 
-// knownDefect marks a case where the current server really is vulnerable. The
-// attack stays in the suite and the test skips; NPS_SECURITY_STRICT=1 turns the
-// skip into a failure so a fix can be verified.
-func knownDefect(t *testing.T, format string, args ...any) {
-	t.Helper()
-	msg := "known defect: " + fmt.Sprintf(format, args...)
-	if os.Getenv("NPS_SECURITY_STRICT") != "" {
-		t.Fatal(msg)
-	}
-	t.Skip(msg)
-}
-
 func listDiff(want, got []string) string {
 	count := map[string]int{}
 	for _, v := range want {
