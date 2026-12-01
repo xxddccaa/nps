@@ -12,7 +12,7 @@ func (a *App) startTray() {
 	if len(trayIcon) > 0 {
 		tray.SetIcon(trayIcon)
 	}
-	tray.SetTooltip("NPS 客户端")
+	tray.SetTooltip(trayTitle)
 
 	menu := a.app.NewMenu()
 	menu.Add("显示").OnClick(func(_ *application.Context) {
@@ -32,6 +32,13 @@ func (a *App) startTray() {
 	})
 
 	a.tray = tray
+
+	// The closure captures tray instead of reading a.tray: ServiceShutdown nils that field without a lock.
+	go runTooltipUpdater(a.app.Context(), trayTooltipInterval, a.connectedClients, func(text string) {
+		if !isQuitting() {
+			tray.SetTooltip(text)
+		}
+	})
 }
 
 // showMainWindow 显示主窗口
