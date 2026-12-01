@@ -29,6 +29,17 @@ func askTunnel(t *testing.T, addr, request string) string {
 	return string(b)
 }
 
+// requirePortFree fails the test as inconclusive when a refused request used a
+// port that something else held: that refusal says nothing about the feature.
+func requirePortFree(t *testing.T, port string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "0.0.0.0:"+port)
+	if err != nil {
+		t.Fatalf("inconclusive: the request was refused but port %s is not free: %v", port, err)
+	}
+	l.Close()
+}
+
 func TestSecurityNewTaskLocalProxyIgnored(t *testing.T) {
 	e := newSecurityEnv(t, securityOptions{})
 
@@ -52,7 +63,9 @@ func TestSecurityNewTaskLocalProxyIgnored(t *testing.T) {
 			body := e.taskBody(t, tc.mode, port, e.internalAddr)
 			body["Target"] = map[string]any{"TargetStr": e.internalAddr, "LocalProxy": true}
 			if !ch.newTask(body) {
-				// Refusing the request outright is also safe.
+				// Refusing the request outright is also safe, as long as the
+				// refusal was not caused by the port being taken.
+				requirePortFree(t, port)
 				e.assertIntact(t, "refused LocalProxy task")
 				return
 			}
@@ -80,6 +93,7 @@ func TestSecurityNewTaskLocalProxyIgnored(t *testing.T) {
 		body["Target"] = map[string]any{"TargetStr": internalPort + "," + internalPort, "LocalProxy": true}
 		body["TargetAddr"] = "127.0.0.1"
 		if !ch.newTask(body) {
+			requirePortFree(t, fmt.Sprint(first))
 			e.assertIntact(t, "refused multi-port LocalProxy task")
 			return
 		}
