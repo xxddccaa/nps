@@ -162,14 +162,14 @@
                     <div class="setting-card-body">
                         <div class="setting-field" id="server_url">
                             <label langtag="word-serverurl"></label>
-                            <input class="form-control" value="{{.serverUrl}}" type="text" name="serverUrl"
+                            <input class="form-control" value="{{unescape .serverUrl}}" type="text" name="serverUrl"
                                    placeholder="" langtag="info-servertips">
                             <span class="help-block m-b-none" langtag="info-servertips"></span>
                         </div>
 
                         <div class="setting-field" id="allow_ports">
                             <label langtag="word-allowports"></label>
-                            <input class="form-control" value="{{.allowPorts}}" type="text" name="allowPorts"
+                            <input class="form-control" value="{{unescape .allowPorts}}" type="text" name="allowPorts"
                                    placeholder="" langtag="info-allowportstips">
                             <span class="help-block m-b-none" langtag="info-allowportstips"></span>
                         </div>
@@ -201,7 +201,7 @@
                         <div class="setting-field" id="black_ip_list">
                             <label langtag="word-globalblackiplist"></label>
                             <textarea class="form-control" rows="6" type="text" name="globalBlackIpList"
-                                      placeholder="" langtag="info-suchasblackiplist">{{.globalBlackIpList}}</textarea>
+                                      placeholder="" langtag="info-suchasblackiplist">{{unescape .globalBlackIpList}}</textarea>
                             <span class="help-block m-b-none" langtag="info-descblackiplist"></span>
                         </div>
 

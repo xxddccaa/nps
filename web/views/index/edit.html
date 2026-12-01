@@ -44,7 +44,7 @@
                     <div class="form-group">
                         <label class="col-sm-2 control-label font-bold" langtag="word-remark"></label>
                         <div class="col-sm-10">
-                            <input value="{{.t.Remark}}" class="form-control" type="text" name="remark" placeholder=""
+                            <input value="{{unescape .t.Remark}}" class="form-control" type="text" name="remark" placeholder=""
                                    langtag="info-unrestricted">
                         </div>
                     </div>
@@ -53,7 +53,7 @@
                     <div class="form-group" id="server_ip">
                         <label class="col-sm-2 control-label font-bold" langtag="word-serverip"></label>
                         <div class="col-sm-10">
-                            <input class="form-control" type="text" value="{{.t.ServerIp}}" name="server_ip"
+                            <input class="form-control" type="text" value="{{unescape .t.ServerIp}}" name="server_ip"
                                    placeholder="" langtag="info-suchasip">
                         </div>
                     </div>
@@ -82,7 +82,7 @@
                         <label class="col-sm-2 control-label font-bold"><span langtag="word-target"></span><span class="text-danger"> *</span></label>
                         <div class="col-sm-10">
                             <textarea class="form-control" name="target" rows="3" placeholder=""
-                                      langtag="info-suchasiplist" data-required="true">{{.t.Target.TargetStr}}</textarea>
+                                      langtag="info-suchasiplist" data-required="true">{{unescape .t.Target.TargetStr}}</textarea>
                             <span class="help-block m-b-none" langtag="info-targettunnel"></span>
                         </div>
                     </div>
@@ -90,7 +90,7 @@
                     <div class="form-group" id="local_path">
                         <label class="col-sm-2 control-label font-bold"><span langtag="word-localpath"></span><span class="text-danger"> *</span></label>
                         <div class="col-sm-10">
-                            <input value="{{.t.LocalPath}}" class="form-control" type="text" name="local_path"
+                            <input value="{{unescape .t.LocalPath}}" class="form-control" type="text" name="local_path"
                                    placeholder="" langtag="info-suchaslocalpath" data-required="true">
                         </div>
                     </div>
@@ -98,7 +98,7 @@
                     <div class="form-group" id="strip_pre">
                         <label class="col-sm-2 control-label font-bold" langtag="word-stripprefix"></label>
                         <div class="col-sm-10">
-                            <input value="{{.t.StripPre}}" class="form-control" type="text" name="strip_pre"
+                            <input value="{{unescape .t.StripPre}}" class="form-control" type="text" name="strip_pre"
                                    placeholder="" langtag="info-suchasstripprefix">
                         </div>
                     </div>
@@ -106,7 +106,7 @@
                     <div class="form-group" id="password">
                         <label class="col-sm-2 control-label font-bold"><span langtag="word-identificationkey"></span><span class="text-danger"> *</span></label>
                         <div class="col-sm-10">
-                            <input value="{{.t.Password}}" class="form-control" type="text" name="password"
+                            <input value="{{unescape .t.Password}}" class="form-control" type="text" name="password"
                                    placeholder="" langtag="word-identificationkey" data-required="true">
                             <span class="help-block m-b-none" langtag="info-identificationkey"></span>
                         </div>

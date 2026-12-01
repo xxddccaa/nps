@@ -177,13 +177,13 @@ func (self *LoginController) doLogin(username, password string) bool {
 				return true
 			}
 			if v.WebUserName == "" && v.WebPassword == "" {
-				if username != "user" || v.VerifyKey != password {
+				if username != "user" || !storedCredentialMatches(v.VerifyKey, password) {
 					return true
 				} else {
 					auth = true
 				}
 			}
-			if !auth && v.WebPassword == password && v.WebUserName == username {
+			if !auth && storedCredentialMatches(v.WebPassword, password) && storedCredentialMatches(v.WebUserName, username) {
 				auth = true
 			}
 			if auth {
@@ -205,6 +205,11 @@ func (self *LoginController) doLogin(username, password string) bool {
 	loginLimit.fail(ip)
 	return false
 }
+
+func storedCredentialMatches(stored, submitted string) bool {
+	return stored == submitted || html.UnescapeString(stored) == submitted
+}
+
 func (self *LoginController) Register() {
 	if self.Ctx.Request.Method == "GET" {
 		self.Data["web_base_url"] = beego.AppConfig.String("web_base_url")

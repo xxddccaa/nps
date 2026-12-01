@@ -2,8 +2,10 @@ package views_test
 
 import (
 	"bytes"
+	stdhtml "html"
 	"html/template"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -129,16 +131,17 @@ func TestFormTemplatesProvideReturnURLAndButton(testingContext *testing.T) {
 		{"global/index.html", ""},
 	} {
 		testingContext.Run(testCase.Path, func(testingContext *testing.T) {
-			view, err := template.ParseFiles(testCase.Path)
+			view, err := template.New(filepath.Base(testCase.Path)).Funcs(template.FuncMap{"unescape": stdhtml.UnescapeString}).ParseFiles(testCase.Path)
 			if err != nil {
 				testingContext.Fatal(err)
 			}
 			var rendered bytes.Buffer
 			if err := view.Execute(&rendered, map[string]interface{}{
 				"web_base_url": "/nps", "isAdmin": true, "type": "tcp", "client_id": "1",
-				"c": map[string]interface{}{"Id": 1, "Cnf": map[string]interface{}{}, "Flow": map[string]interface{}{}},
-				"t": map[string]interface{}{"Id": 7, "Mode": "tcp", "Target": map[string]interface{}{"LocalProxy": false}, "Client": map[string]interface{}{"Id": 1}},
-				"h": map[string]interface{}{"Id": 7, "Client": map[string]interface{}{"Id": 1}},
+				"c":         map[string]interface{}{"Id": 1, "Remark": "", "VerifyKey": "", "WebUserName": "", "WebPassword": "", "IpWhitePass": "", "Cnf": map[string]interface{}{"U": "", "P": ""}, "Flow": map[string]interface{}{}},
+				"t":         map[string]interface{}{"Id": 7, "Mode": "tcp", "Remark": "", "ServerIp": "", "LocalPath": "", "StripPre": "", "Password": "", "Target": map[string]interface{}{"TargetStr": "", "LocalProxy": false}, "Client": map[string]interface{}{"Id": 1}},
+				"h":         map[string]interface{}{"Id": 7, "Remark": "", "Host": "", "CertFilePath": "", "KeyFilePath": "", "Location": "", "HeaderChange": "", "HostChange": "", "Target": map[string]interface{}{"TargetStr": ""}, "Client": map[string]interface{}{"Id": 1}},
+				"serverUrl": "", "allowPorts": "", "globalBlackIpList": "", "IpWhiteList": "", "BlackIpList": "",
 			}); err != nil {
 				testingContext.Fatal(err)
 			}

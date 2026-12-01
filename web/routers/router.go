@@ -1,11 +1,14 @@
 package routers
 
 import (
+	"html"
+
 	"ehang.io/nps/web/controllers"
 	"github.com/astaxie/beego"
 )
 
 func Init() {
+	_ = beego.AddFuncMap("unescape", html.UnescapeString)
 	// The captcha image path and its filter are built from web_base_url, so it
 	// has to be registered here (after the config is loaded) instead of in an
 	// init() function.

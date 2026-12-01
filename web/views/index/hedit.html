@@ -16,14 +16,14 @@
                     <div class="form-group">
                         <label class="control-label font-bold" langtag="word-remark"></label>
                         <div class="col-sm-10">
-                            <input value="{{.h.Remark}}" class="form-control" type="text" name="remark"
+                            <input value="{{unescape .h.Remark}}" class="form-control" type="text" name="remark"
                                    placeholder="remark">
                         </div>
                     </div>
                     <div class="form-group">
                         <label class="control-label font-bold"><span langtag="word-host"></span><span class="text-danger"> *</span></label>
                         <div class="col-sm-10">
-                            <input value="{{.h.Host}}" class="form-control" type="text" name="host" placeholder="" langtag="info-suchashost" data-required="true">
+                            <input value="{{unescape .h.Host}}" class="form-control" type="text" name="host" placeholder="" langtag="info-suchashost" data-required="true">
                         </div>
                     </div>
                     <div class="form-group" id="scheme">
@@ -53,7 +53,7 @@
                         <div class="col-sm-10">
                             <textarea rows="4" class="form-control" type="text" name="cert_file_path" id="pemText"
                                       placeholder="请将证书文件拖拽或将内容复制粘贴到此处，证书文件格式为：xxxx_example.com.pem。
-或者配置证书文件路径。">{{.h.CertFilePath}}</textarea>
+或者配置证书文件路径。">{{unescape .h.CertFilePath}}</textarea>
                         </div>
                     </div>
                     <div class="form-group" id="key_file">
@@ -61,14 +61,14 @@
                         <div class="col-sm-10">
                             <textarea rows="4" class="form-control" type="text" name="key_file_path" id="pemKey"
                                       placeholder="请将私钥文件拖拽或复制粘贴到此处，证书秘钥格式为：xxxx_example.com.key。
-或者配置秘钥文件路径。">{{.h.KeyFilePath}}</textarea>
+或者配置秘钥文件路径。">{{unescape .h.KeyFilePath}}</textarea>
                         </div>
                     </div>
                     <div class="form-section"><i class="fa fa-exchange-alt"></i><span langtag="word-formforward"></span></div>
                     <div class="form-group">
                         <label class="control-label font-bold" langtag="word-urlroute"></label>
                         <div class="col-sm-10">
-                            <input value="{{.h.Location}}" class="form-control" type="text" name="location"  placeholder="" langtag="info-unrestricted">
+                            <input value="{{unescape .h.Location}}" class="form-control" type="text" name="location"  placeholder="" langtag="info-unrestricted">
                         </div>
                     </div>
                 {{if eq true .allow_local_proxy}}
@@ -85,7 +85,7 @@
                     <div class="form-group span-2">
                         <label class="control-label font-bold"><span langtag="word-target"></span><span class="text-danger"> *</span></label>
                         <div class="col-sm-10">
-                        <textarea class="form-control" rows="3" type="text" name="target" placeholder="" langtag="info-suchasiplist" data-required="true">{{.h.Target.TargetStr}}</textarea>
+                        <textarea class="form-control" rows="3" type="text" name="target" placeholder="" langtag="info-suchasiplist" data-required="true">{{unescape .h.Target.TargetStr}}</textarea>
                             <span class="help-block m-b-none" langtag="info-targethost"></span>
 
                         </div>
@@ -93,7 +93,7 @@
                     <div class="form-group span-2" id="header">
                         <label class="control-label font-bold" langtag="word-requestheader"></label>
                         <div class="col-sm-10">
-                        <textarea class="form-control" rows="3" type="text" name="header" placeholder="Cache-Control: no-cache">{{.h.HeaderChange}}</textarea>
+                        <textarea class="form-control" rows="3" type="text" name="header" placeholder="Cache-Control: no-cache">{{unescape .h.HeaderChange}}</textarea>
                             <span class="help-block m-b-none" langtag="info-header"></span>
                         </div>
 
@@ -101,7 +101,7 @@
                     <div class="form-group" id="hostchange">
                         <label class="control-label font-bold" langtag="word-requesthost"></label>
                         <div class="col-sm-10">
-                            <input value="{{.h.HostChange}}" class="form-control" value="" type="text" name="hostchange" placeholder="" langtag="word-requesthost">
+                            <input value="{{unescape .h.HostChange}}" class="form-control" value="" type="text" name="hostchange" placeholder="" langtag="word-requesthost">
                         </div>
                     </div>
                     <div class="hr-line-dashed"></div>
