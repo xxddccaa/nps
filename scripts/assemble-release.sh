@@ -103,6 +103,9 @@ for group_dir in "$artifacts"/*/; do
     grep -qxF "$name" <<< "$allowed" || fail "$group: unexpected file $name"
   done
 
+  expected_names=$(grep -vxF SHA256SUMS <<< "$allowed" | LC_ALL=C sort)
+  actual_names=$(cut -c67- "$group_dir/SHA256SUMS" | LC_ALL=C sort)
+  diff -u <(printf '%s\n' "$expected_names") <(printf '%s\n' "$actual_names") || fail "$group: checksum file list differs from selection"
   (cd "$group_dir" && sha256sum -c SHA256SUMS >/dev/null 2>&1) ||
     fail "$group: checksum mismatch, an archive changed after it was built"
 done

@@ -272,6 +272,20 @@ test_assemble_detects_an_archive_corrupted_in_transit() {
   assert_contains "checksum"
 }
 
+test_assemble_requires_a_checksum_for_each_group_file_once() {
+  make_repo repo
+  all_groups repo artifacts
+  local sums=artifacts/cli-one/SHA256SUMS name=linux_amd64_client.tar.gz
+  cp "$sums" original.sums
+  grep -vF "$name" original.sums > "$sums"
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails; assert_contains 'checksum file list'; assert_contains "$name"
+  cp original.sums "$sums"
+  grep -F "$name" original.sums >> "$sums"
+  run bash repo/scripts/assemble-release.sh artifacts repo/dist
+  assert_fails; assert_contains 'checksum file list'; assert_contains "$name"
+}
+
 test_assemble_refuses_a_dist_that_already_has_files() {
   make_repo repo
   all_groups repo artifacts
