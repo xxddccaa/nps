@@ -45,3 +45,22 @@ func TestEditingPausedTunnelDoesNotStartIt(t *testing.T) {
 	}
 	listener.Close()
 }
+
+func TestFailedPortValidationDoesNotChangeTunnel(t *testing.T) {
+	tunnel := newPausedTunnel(t)
+	originalPort := tunnel.Port
+	listener, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	form := tunnelEditForm(tunnel)
+	form.Set("port", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
+	result := ajax(t, loginAdmin(t), "/index/edit", form)
+	if result.Status(t) != 0 {
+		t.Fatalf("occupied port accepted: %s", result.Body)
+	}
+	if tunnel.Port != originalPort || tunnel.Remark != "" || tunnel.Status {
+		t.Fatalf("rejected edit changed the tunnel: port=%d remark=%q status=%v", tunnel.Port, tunnel.Remark, tunnel.Status)
+	}
+}

@@ -258,25 +258,26 @@ func (s *IndexController) Edit() {
 				s.AjaxErr("client is required")
 				return
 			}
-			if client, err := file.GetDb().GetClient(clientId); err != nil {
+			client, err := file.GetDb().GetClient(clientId)
+			if err != nil {
 				s.AjaxErr("modified error,the client is not exist")
 				return
-			} else {
-				t.Client = client
 			}
-			t.Mode = mode
-			if s.GetIntNoErr("port") != t.Port {
-				t.Port = s.GetIntNoErr("port")
+			port := s.GetIntNoErr("port")
+			if port != t.Port {
 
-				if t.Port <= 0 {
-					t.Port = tool.GenerateServerPort(t.Mode)
+				if port <= 0 {
+					port = tool.GenerateServerPort(mode)
 				}
 
-				if !tool.TestServerPort(t.Port, t.Mode) {
+				if !tool.TestServerPort(port, mode) {
 					s.AjaxErr("The port cannot be opened because it may has been occupied or is no longer allowed.")
 					return
 				}
 			}
+			t.Client = client
+			t.Mode = mode
+			t.Port = port
 			t.ServerIp = s.getEscapeString("server_ip")
 			localProxy := s.localProxyParam(t.Target != nil && t.Target.LocalProxy)
 			t.Target = &file.Target{TargetStr: target}
