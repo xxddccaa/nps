@@ -201,7 +201,7 @@ function validateRequiredFields(formSelector) {
 
 var nps_submitting = false;
 var nps_batch_submitting = false;
-function submitform(action, url, postdata, returnURL, button) {
+function submitform(action, url, postdata, returnURL, button, onSuccess) {
     if (nps_submitting) return;
     var listOperation = ['start', 'stop', 'delete', 'copy'].indexOf(action) !== -1;
     if (!listOperation && ['add', 'edit', 'global'].indexOf(action) === -1) return;
@@ -227,6 +227,7 @@ function submitform(action, url, postdata, returnURL, button) {
                 return;
             }
             toastr.success(langreply(response.msg || 'Saved successfully'));
+            if (typeof onSuccess === 'function' && onSuccess(response) === false) return;
             if (listOperation) {
                 if ($('#table').length) $('#table').bootstrapTable('refresh');
             } else if (action !== 'global') {

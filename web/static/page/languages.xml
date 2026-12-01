@@ -64,6 +64,10 @@
 		<zh-CN>新增客户端</zh-CN>
 		<en-US>Add client</en-US>
 	</lang>
+	<lang id="info-clientadded">
+		<zh-CN>客户端已添加</zh-CN>
+		<en-US>Client added</en-US>
+	</lang>
 	<lang id="page-clientedit">
 		<zh-CN>编辑客户端</zh-CN>
 		<en-US>Edit client</en-US>

@@ -24,6 +24,7 @@ func TestSubmitFormFeedbackAndNavigation(testingContext *testing.T) {
 	runAjaxSessionJavaScript(testingContext, string(source), `
 const cases = [
     {name: 'add', action: 'add', url: '/nps/client/add', returnURL: '/nps/client/list'},
+    {name: 'client-add-callback', action: 'add', url: '/nps/client/add', returnURL: '/nps/client/list', callback: true, response: {status: 1, msg: 'Saved', id: 42}},
     {name: 'legacy-edit', action: 'edit', url: '/nps/client/edit'},
     {name: 'tunnel-edit', action: 'edit', url: '/nps/index/edit', returnURL: '/nps/index/tcp'},
     {name: 'global', action: 'global', url: '/nps/global/save'},
@@ -66,7 +67,8 @@ const results = cases.map(testCase => {
     sandbox.validateRequiredFields = () => true;
     const submit = () => testCase.name === 'legacy-edit'
         ? sandbox.submitform(testCase.action, testCase.url, {id: 7})
-        : sandbox.submitform(testCase.action, testCase.url || '/nps/index/stop', {id: 7}, testCase.returnURL, button);
+        : sandbox.submitform(testCase.action, testCase.url || '/nps/index/stop', {id: 7}, testCase.returnURL, button,
+            testCase.callback ? () => false : undefined);
     submit(); submit();
     const initialRequests = requests.length;
     const during = state.disabled && state.busy;
@@ -167,7 +169,7 @@ func TestFormTemplatesProvideReturnURLAndButton(testingContext *testing.T) {
 			runAjaxSessionJavaScript(testingContext, handler, `
 const button = {};
 let result;
-const sandbox = {button, $: selector => ({serializeArray: () => [], val: () => 'tcp'}),
+const sandbox = {button, showAddedClient: () => false, $: selector => ({serializeArray: () => [], val: () => 'tcp'}),
     submitform: (...args) => { result = {returnURL: args[3] || '', button: args[4] === button}; }};
 vm.runInNewContext('(function () {' + source + '}).call(button)', sandbox);
 process.stdout.write(JSON.stringify(result));
