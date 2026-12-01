@@ -83,6 +83,9 @@ func check(t *file.Health) {
 			if err == nil && rs.StatusCode != 200 {
 				err = errors.New("status code is not match")
 			}
+			if rs != nil && rs.Body != nil {
+				rs.Body.Close()
+			}
 		}
 		t.Lock()
 		if err != nil {
