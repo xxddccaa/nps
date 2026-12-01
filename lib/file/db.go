@@ -304,7 +304,9 @@ func paginateHosts(all []*Host, start, length int) ([]*Host, int) {
 
 func (s *DbUtils) DelClient(id int) error {
 	clientIdLock.Lock()
-	s.JsonDb.Clients.Delete(id)
+	if v, ok := s.JsonDb.Clients.LoadAndDelete(id); ok && v.(*Client).Rate != nil {
+		v.(*Client).Rate.Stop()
+	}
 	// A database id only moves forward while rows exist. Once the last
 	// persisted client is gone the data file is empty, so numbering may
 	// safely restart from 1.
@@ -431,10 +433,17 @@ func (s *DbUtils) VerifyUserName(username string, id int) (res bool) {
 	return res
 }
 
+// UpdateClient stores t. Its rate limiter is only created when missing:
+// callers pass the live client, and replacing a running limiter leaked its
+// ticker goroutine on every IP-whitelist authorisation.
 func (s *DbUtils) UpdateClient(t *Client) error {
 	s.JsonDb.Clients.Store(t.Id, t)
-	if t.RateLimit == 0 {
-		t.Rate = rate.NewRate(int64((2 << 23) * 1024))
+	if t.Rate == nil {
+		if t.RateLimit > 0 {
+			t.Rate = rate.NewRate(int64(t.RateLimit * 1024))
+		} else {
+			t.Rate = rate.NewRate(int64((2 << 23) * 1024))
+		}
 		t.Rate.Start()
 	}
 	return nil
