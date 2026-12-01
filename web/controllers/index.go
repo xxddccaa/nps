@@ -172,7 +172,8 @@ func (s *IndexController) Add() {
 func (s *IndexController) Copy() {
 	oldId := s.GetIntNoErr("id")
 	if oldTask, err := file.GetDb().GetTask(oldId); err != nil {
-		s.error()
+		s.AjaxErr("tunnel ID not found")
+		return
 	} else {
 		if client, err := file.GetDb().GetClient(oldTask.Client.Id); err != nil {
 			s.AjaxErr("modified error,the client is not exist")
@@ -240,7 +241,8 @@ func (s *IndexController) Edit() {
 		s.display()
 	} else {
 		if t, err := file.GetDb().GetTask(id); err != nil {
-			s.error()
+			s.AjaxErr("tunnel ID not found")
+			return
 		} else {
 			mode := s.getEscapeString("type")
 			target := s.getEscapeString("target")
@@ -309,6 +311,10 @@ func (s *IndexController) Stop() {
 
 func (s *IndexController) Del() {
 	id := s.GetIntNoErr("id")
+	if _, err := file.GetDb().GetTask(id); err != nil {
+		s.AjaxErr("tunnel ID not found")
+		return
+	}
 	if err := server.DelTask(id); err != nil {
 		s.AjaxErr("delete error")
 		return
@@ -355,6 +361,10 @@ func (s *IndexController) GetHost() {
 
 func (s *IndexController) DelHost() {
 	id := s.GetIntNoErr("id")
+	if _, err := file.GetDb().GetHostById(id); err != nil {
+		s.AjaxErr("host ID not found")
+		return
+	}
 	if err := file.GetDb().DelHost(id); err != nil {
 		s.AjaxErr("delete error")
 		return
@@ -467,7 +477,8 @@ func (s *IndexController) EditHost() {
 		s.display("index/hedit")
 	} else {
 		if h, err := file.GetDb().GetHostById(id); err != nil {
-			s.error()
+			s.AjaxErr("host ID not found")
+			return
 		} else {
 			host := s.getEscapeString("host")
 			target := s.getEscapeString("target")

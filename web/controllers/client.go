@@ -294,6 +294,10 @@ func (s *ClientController) ChangeStatus() {
 // 删除客户端
 func (s *ClientController) Del() {
 	id := s.GetIntNoErr("id")
+	if _, err := file.GetDb().GetClient(id); err != nil {
+		s.AjaxErr("client ID not found")
+		return
+	}
 	if err := file.GetDb().DelClient(id); err != nil {
 		s.AjaxErr("delete error")
 		return
