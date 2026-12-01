@@ -543,6 +543,16 @@ func (s *Bridge) ping() {
 }
 
 // get config and add task from client config
+// maxPortsPerTask bounds one config-file port range ("1-65535" would open
+// 65535 listeners and rewrite tasks.json for each of them).
+const maxPortsPerTask = 1000
+
+// reachedTunnelLimit applies the client's MaxTunnelNum (tunnels plus hosts),
+// which the web UI enforces on its own add paths.
+func reachedTunnelLimit(c *file.Client) bool {
+	return c.MaxTunnelNum != 0 && c.GetTunnelNum() >= c.MaxTunnelNum
+}
+
 func (s *Bridge) getConfig(c *conn.Conn, isPub bool, client *file.Client) {
 	// Runs in its own goroutine: an unrecovered panic on client input would
 	// take down the whole server, so only this connection is dropped.
@@ -624,7 +634,7 @@ loop:
 			// npc config files cannot request server-side dialling.
 			h.Target.LocalProxy = false
 			if !client.HasHost(h) {
-				if file.GetDb().IsHostExist(h) {
+				if file.GetDb().IsHostExist(h) || reachedTunnelLimit(client) {
 					fail = true
 					c.WriteAddFail()
 					break loop
@@ -650,7 +660,7 @@ loop:
 				} else if t.Mode == "secret" || t.Mode == "p2p" {
 					ports = append(ports, 0)
 				}
-				if len(ports) == 0 {
+				if len(ports) == 0 || len(ports) > maxPortsPerTask {
 					fail = true
 					c.WriteAddFail()
 					break loop
@@ -682,6 +692,11 @@ loop:
 					tl.StripPre = t.StripPre
 					tl.MultiAccount = t.MultiAccount
 					if !client.HasTunnel(tl) {
+						if reachedTunnelLimit(client) {
+							fail = true
+							c.WriteAddFail()
+							break loop
+						}
 						if err := file.GetDb().NewTask(tl); err != nil {
 							logs.Notice("Add task error ", err.Error())
 							fail = true

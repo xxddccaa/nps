@@ -156,3 +156,37 @@ func TestConfigChannelSurvivesMalformedFrames(t *testing.T) {
 		})
 	}
 }
+
+// MaxTunnelNum was only enforced by the web UI; config-file npc could open
+// any number of tunnels and hosts.
+func TestConfigChannelEnforcesMaxTunnelNum(t *testing.T) {
+	tb := newTestBridge(t)
+	owner := newDbClient(t, "cfg-max-1", true)
+	owner.MaxTunnelNum = 2
+	npc := tb.startConfig(t, false, owner)
+
+	npc.send(common.NEW_TASK, &file.Tunnel{Mode: "tcp", Ports: strconv.Itoa(freePort(t)), Target: &file.Target{TargetStr: "22"}})
+	npc.mustReply(true)
+	npc.send(common.NEW_HOST, &file.Host{Host: "max1.example.test", Target: &file.Target{TargetStr: "127.0.0.1:80"}})
+	npc.mustReply(true)
+	npc.send(common.NEW_TASK, &file.Tunnel{Mode: "tcp", Ports: strconv.Itoa(freePort(t)), Target: &file.Target{TargetStr: "23"}})
+	npc.mustReply(false)
+	if n := owner.GetTunnelNum(); n != 2 {
+		t.Fatalf("client has %d tunnels+hosts, limit 2", n)
+	}
+
+	npc2 := tb.startConfig(t, false, owner)
+	npc2.send(common.NEW_HOST, &file.Host{Host: "max2.example.test", Target: &file.Target{TargetStr: "127.0.0.1:80"}})
+	npc2.mustReply(false)
+}
+
+func TestConfigChannelRejectsHugePortRange(t *testing.T) {
+	tb := newTestBridge(t)
+	owner := newDbClient(t, "cfg-range-1", true)
+	npc := tb.startConfig(t, false, owner)
+	npc.send(common.NEW_TASK, &file.Tunnel{Mode: "tcp", Ports: "1-65535", Target: &file.Target{TargetStr: "1-65535"}})
+	npc.mustReply(false)
+	if owner.GetTunnelNum() != 0 || len(tb.openedTasks()) != 0 {
+		t.Fatal("huge port range was accepted")
+	}
+}
