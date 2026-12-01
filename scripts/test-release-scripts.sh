@@ -37,15 +37,47 @@ run_test() {
   fi
 }
 
+# --- fixtures ----------------------------------------------------------------
+
+version=9.9.9
+
+# make_repo <dir>: a git repo holding only what the release scripts read, so tests never
+# touch the real working tree or its dist/.
+make_repo() {
+  local dir=$1 script
+  mkdir -p "$dir/lib/version" "$dir/scripts"
+  printf 'package version\n\nconst VERSION = "%s"\n' "$version" > "$dir/lib/version/version.go"
+  printf '# v%s\n\nnotes\n' "$version" > "$dir/RELEASE_NOTES.md"
+  printf '/dist/\n' > "$dir/.gitignore"
+  cp "$root/build.assets.sh" "$dir/"
+  for script in assemble-release.sh check-release-source.sh publish-release.sh; do
+    if [[ -f $root/scripts/$script ]]; then cp "$root/scripts/$script" "$dir/scripts/"; fi
+  done
+  (cd "$dir" && git init -q -b main && git add -A &&
+    git -c user.name=t -c user.email=t@example.test commit -q -m init)
+}
+
 # --- build.assets.sh ---------------------------------------------------------
 
+test_build_lists_every_target() {
+  make_repo repo
+  run bash repo/build.assets.sh --list
+  assert_ok
+  assert_contains "linux_amd64"
+  assert_contains "darwin_arm64"
+  assert_contains "gui_windows_amd64"
+  assert_contains "gui_windows_arm64"
+  [[ $(printf '%s\n' "$output" | wc -l) -eq 19 ]] || die "expected 19 targets, got: $output"
+  [[ ! -e repo/dist ]] || die "--list must not create dist/"
+}
+
 test_build_rejects_unknown_target_before_building() {
-  run bash "$root/build.assets.sh" linux_amd64 no_such_target
+  make_repo repo
+  run bash repo/build.assets.sh linux_amd64 no_such_target
   assert_fails
   assert_contains "Unknown target: no_such_target"
   # A typo in the last argument must not cost a long build of the earlier ones.
-  [[ -z $(find "$root/dist" -maxdepth 1 -name '*.tar.gz' -newer "$tmp_root" 2>/dev/null) ]] ||
-    die "archives were built before the target list was validated"
+  [[ ! -e repo/dist ]] || die "dist/ was created before the target list was validated"
 }
 
 # --- runner ------------------------------------------------------------------

@@ -15,7 +15,10 @@ targets=(linux_amd64 linux_386 linux_arm_v5 linux_arm_v6 linux_arm_v7 linux_arm6
   linux_mips linux_mipsle linux_mips64 linux_mips64le
   freebsd_amd64 freebsd_386 freebsd_arm windows_amd64 windows_386 darwin_amd64 darwin_arm64
   gui_windows_amd64 gui_windows_arm64)
-mkdir -p dist
+if [[ ${selections[0]} == --list ]]; then
+  printf '%s\n' "${targets[@]}"
+  exit 0
+fi
 
 fail() {
   printf '%s\n' "$*" >&2
@@ -37,6 +40,7 @@ for wanted in "${selections[@]}"; do
   for target in "${targets[@]}"; do [[ $target == "$wanted" ]] && known=true; done
   [[ $known == true ]] || fail "Unknown target: $wanted"
 done
+mkdir -p dist
 
 wails3_matches() {
   [[ -x $1 ]] && grep -Fxq "$wails_version" <<< "$("$1" version 2>&1)"
