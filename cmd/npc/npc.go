@@ -245,7 +245,7 @@ func run() {
 			key := key
 			go func() {
 				for {
-					logs.Info("start vkey:" + key)
+					logs.Info("start client for server %s", *serverAddr)
 					client.NewRPClient(*serverAddr, key, *connType, *proxyUrl, nil, *disconnectTime).Start()
 					logs.Info("Client closed! It will be reconnected in five seconds")
 					time.Sleep(time.Second * 5)
@@ -364,11 +364,11 @@ func startNpcServer(startCmd string) {
 		for {
 			if tls == "-tls_enable=true" || tls == "true" {
 				client.SetTlsEnable(true)
-				logs.Info("start cmd:-server=" + serAddr + " -vkey=" + vkey + " " + tls)
+				logs.Info("start cmd:-server=%s -vkey=*** %s", serAddr, tls)
 				logs.Info("the version of client is %s, the core version of client is %s,tls enable is %t", version.VERSION, version.GetVersion(), client.GetTlsEnable())
 			} else {
 				client.SetTlsEnable(false)
-				logs.Info("start cmd:-server=" + serAddr + " -vkey=" + vkey)
+				logs.Info("start cmd:-server=%s -vkey=***", serAddr)
 				logs.Info("the version of client is %s, the core version of client is %s", version.VERSION, version.GetVersion())
 			}
 

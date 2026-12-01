@@ -301,7 +301,7 @@ func in(target string, str_array []string) bool {
 func IsBlackIp(ipPort, vkey string, blackIpList []string) bool {
 	ip := GetIpByAddr(ipPort)
 	if in(ip, blackIpList) {
-		logs.Error("IP地址[" + ip + "]在隧道[" + vkey + "]黑名单列表内")
+		logs.Error(RedactSecrets("IP地址["+ip+"]在隧道["+vkey+"]黑名单列表内", vkey))
 		return true
 	}
 
@@ -315,7 +315,7 @@ func IsAuthIp(ipPort, vkey string, authIpList []string) bool {
 	if in(ip, authIpList) {
 		return false
 	}
-	logs.Error("IP地址[" + ip + "]不在隧道[" + vkey + "]白名单列表内")
+	logs.Error(RedactSecrets("IP地址["+ip+"]不在隧道["+vkey+"]白名单列表内", vkey))
 	return true
 }
 

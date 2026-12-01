@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strconv"
@@ -147,36 +148,52 @@ func (s *TRPClient) getLogger() Logger {
 	return s.logger
 }
 
+func (s *TRPClient) redactLog(format string, values ...interface{}) string {
+	secrets := []string{s.vKey, s.proxyUrl}
+	if s.cnf != nil && s.cnf.CommonConfig != nil && s.cnf.CommonConfig.Client != nil {
+		configuration := s.cnf.CommonConfig.Client
+		secrets = append(secrets, configuration.WebPassword)
+		if configuration.Cnf != nil {
+			secrets = append(secrets, configuration.Cnf.P)
+		}
+	}
+	return common.RedactSecrets(fmt.Sprintf(format, values...), secrets...)
+}
+
 // log 辅助方法：如果设置了独立 logger 就使用，否则使用全局 logger
 func (s *TRPClient) logInfo(format string, v ...interface{}) {
+	message := s.redactLog(format, v...)
 	if logger := s.getLogger(); logger != nil {
-		logger.Info(format, v...)
+		logger.Info("%s", message)
 	} else {
-		logs.Info(format, v...)
+		logs.Info("%s", message)
 	}
 }
 
 func (s *TRPClient) logError(format string, v ...interface{}) {
+	message := s.redactLog(format, v...)
 	if logger := s.getLogger(); logger != nil {
-		logger.Error(format, v...)
+		logger.Error("%s", message)
 	} else {
-		logs.Error(format, v...)
+		logs.Error("%s", message)
 	}
 }
 
 func (s *TRPClient) logWarn(format string, v ...interface{}) {
+	message := s.redactLog(format, v...)
 	if logger := s.getLogger(); logger != nil {
-		logger.Warn(format, v...)
+		logger.Warn("%s", message)
 	} else {
-		logs.Warn(format, v...)
+		logs.Warn("%s", message)
 	}
 }
 
 func (s *TRPClient) logTrace(format string, v ...interface{}) {
+	message := s.redactLog(format, v...)
 	if logger := s.getLogger(); logger != nil {
-		logger.Trace(format, v...)
+		logger.Trace("%s", message)
 	} else {
-		logs.Trace(format, v...)
+		logs.Trace("%s", message)
 	}
 }
 
@@ -291,7 +308,7 @@ mainLoop:
 		case common.NEW_UDP_CONN:
 			//read server udp addr and password
 			if lAddr, err := signal.GetShortLenContent(); err != nil {
-				s.logWarn(err.Error())
+				s.logWarn("%v", err)
 				break mainLoop
 			} else if pwd, err := signal.GetShortLenContent(); err == nil {
 				var localAddr string
@@ -299,7 +316,7 @@ mainLoop:
 				if v, ok := s.p2pAddr[crypt.Md5(string(pwd)+strconv.Itoa(int(time.Now().Unix()/100)))]; !ok {
 					tmpConn, err := common.GetLocalUdpAddr()
 					if err != nil {
-						s.logError(err.Error())
+						s.logError("%v", err)
 						break mainLoop
 					}
 					localAddr = tmpConn.LocalAddr().String()
@@ -321,19 +338,19 @@ func (s *TRPClient) newUdpConn(localAddr, rAddr string, md5Password string) {
 	var err error
 	var remoteAddress string
 	if remoteAddress, localConn, err = handleP2PUdp(localAddr, rAddr, md5Password, common.WORK_P2P_PROVIDER); err != nil {
-		s.logError(err.Error())
+		s.logError("%v", err)
 		return
 	}
 	l, err := kcp.ServeConn(nil, 150, 3, localConn)
 	if err != nil {
-		s.logError(err.Error())
+		s.logError("%v", err)
 		return
 	}
 	s.logTrace("start local p2p udp listen, local address %s", localConn.LocalAddr().String())
 	for {
 		udpTunnel, err := l.AcceptKCP()
 		if err != nil {
-			s.logError(err.Error())
+			s.logError("%v", err)
 			l.Close()
 			return
 		}
@@ -372,7 +389,7 @@ func (s *TRPClient) newChan() {
 	for {
 		src, err := multiplexer.Accept()
 		if err != nil {
-			s.logWarn(err.Error())
+			s.logWarn("%v", err)
 			s.stopWithError(err)
 			break
 		}
@@ -481,7 +498,7 @@ func (s *TRPClient) handleChan(src net.Conn) {
 
 			_, err2 := header.WriteTo(targetConn)
 			if err2 != nil {
-				s.logError(err2.Error())
+				s.logError("%v", err2)
 			}
 		}
 
