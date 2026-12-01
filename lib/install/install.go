@@ -449,12 +449,10 @@ func InstallNps() string {
 	path := common.GetInstallPath()
 	log.Println("install path:" + path)
 	if !common.FileExists(path) {
-		MkidrDirAll(path, "conf")
 		// not copy config if the config file is exist
-		if err := CopyDir(filepath.Join(common.GetAppPath(), "conf"), filepath.Join(path, "conf")); err != nil {
+		if err := installConfig(filepath.Join(common.GetAppPath(), "conf"), filepath.Join(path, "conf")); err != nil {
 			log.Fatalln(err)
 		}
-		chMod(filepath.Join(path, "conf"), 0766)
 	}
 	binPath, err := copyStaticFile(common.GetAppPath(), "nps")
 	if err != nil {
@@ -472,15 +470,44 @@ anywhere!`)
 nps.exe start|stop|restart|uninstall|update
 now!`)
 	}
-	chMod(common.GetLogPath(), 0777)
+	if err := prepareLogFile(common.GetLogPath()); err != nil {
+		log.Println("prepare log file:", err)
+	}
 	return binPath
+}
+
+func installConfig(source, destination string) error {
+	if err := os.MkdirAll(destination, 0700); err != nil {
+		return err
+	}
+	if err := CopyDir(source, destination); err != nil {
+		return err
+	}
+	chMod(destination, 0700)
+	return nil
+}
+
+// prepareLogFile makes sure the log exists with owner-write, group-read access
+// so that request logs, which include client addresses, are not world-writable.
+func prepareLogFile(path string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0640)
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	chMod(path, 0640)
+	return nil
 }
 
 func InstallNpsToCurrentDir() string {
 	path := common.GetAppPath()
 	log.Println("install path:" + path)
 	log.Println("install ok!")
-	chMod(filepath.Join(path, "nps.log"), 0777)
+	if err := prepareLogFile(filepath.Join(path, "nps.log")); err != nil {
+		log.Println("prepare log file:", err)
+	}
 
 	if !common.IsWindows() {
 		path = filepath.Join(path, "nps")
@@ -524,10 +551,12 @@ func CopyDir(srcPath string, destPath string) error {
 		if !f.IsDir() {
 			destNewPath := strings.Replace(path, srcPath, destPath, -1)
 			log.Println("copy file ::" + path + " to " + destNewPath)
-			copyFile(path, destNewPath)
-			if !common.IsWindows() {
-				chMod(destNewPath, 0766)
+			// Config files carry the web password and public_vkey, so they are
+			// never group- or world-accessible.
+			if _, err := copyFileMode(path, destNewPath, 0600, 0700); err != nil {
+				return err
 			}
+			chMod(destNewPath, 0600)
 		}
 		return nil
 	})
@@ -536,6 +565,10 @@ func CopyDir(srcPath string, destPath string) error {
 
 // 生成目录并拷贝文件
 func copyFile(src, dest string) (w int64, err error) {
+	return copyFileMode(src, dest, 0666, os.ModePerm)
+}
+
+func copyFileMode(src, dest string, fileMode, dirMode os.FileMode) (w int64, err error) {
 	srcFile, err := os.Open(src)
 	if err != nil {
 		return
@@ -553,14 +586,14 @@ func copyFile(src, dest string) (w int64, err error) {
 			if b == false {
 				log.Println("mkdir:" + destSplitPath)
 				//创建目录
-				err := os.Mkdir(destSplitPath, os.ModePerm)
+				err := os.Mkdir(destSplitPath, dirMode)
 				if err != nil {
 					log.Fatalln(err)
 				}
 			}
 		}
 	}
-	dstFile, err := os.Create(dest)
+	dstFile, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fileMode)
 	if err != nil {
 		return
 	}
