@@ -96,7 +96,7 @@ func (self *LoginController) doLogin(username, password string, explicit bool) b
 		self.DelSession("clientId")
 		self.DelSession("username")
 		auth = true
-		server.Bridge.Register.Store(common.GetIpByAddr(self.Ctx.Input.IP()), time.Now().Add(time.Hour*time.Duration(2)))
+		server.Bridge.AllowIp(common.GetIpByAddr(self.Ctx.Input.IP()), 0, time.Now().Add(time.Hour*time.Duration(2)))
 	}
 	allowUserLogin := file.GetDb().GetGlobalSettings().AllowUserLogin
 	if allowUserLogin && !auth {

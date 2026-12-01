@@ -374,7 +374,7 @@ func (s *Bridge) typeDeal(typeVal string, c *conn.Conn, id int, vs string) {
 		binary.Write(c, binary.LittleEndian, isPub)
 		go s.getConfig(c, isPub, client)
 	case common.WORK_REGISTER:
-		go s.register(c)
+		go s.register(c, id, isPub)
 	case common.WORK_SECRET:
 		if b, err := c.GetShortContent(32); err == nil {
 			s.SecretChan <- conn.NewSecret(string(b), c)
@@ -449,12 +449,43 @@ func p2pAddr(c net.Conn) string {
 	return net.JoinHostPort(ip, port)
 }
 
-// register ip
-func (s *Bridge) register(c *conn.Conn) {
+// register handles `npc register`: it authorises the caller's IP for
+// ip_limit for the requested number of hours.
+func (s *Bridge) register(c *conn.Conn, clientId int, isPub bool) {
 	var hour int32
 	if err := binary.Read(c, binary.LittleEndian, &hour); err == nil {
-		s.Register.Store(common.GetIpByAddr(c.Conn.RemoteAddr().String()), time.Now().Add(time.Hour*time.Duration(hour)))
+		s.registerIp(clientId, isPub, common.GetIpByAddr(c.Conn.RemoteAddr().String()), hour)
 	}
+}
+
+// maxRegisterHours keeps time.Duration(hours)*time.Hour from overflowing.
+const maxRegisterHours = 24 * 366
+
+// registerIp scopes a client's registration to its own tunnels; registering
+// with the public vkey stays global, as `npc register` was documented.
+func (s *Bridge) registerIp(clientId int, isPub bool, ip string, hours int32) {
+	if hours > maxRegisterHours {
+		hours = maxRegisterHours
+	}
+	if isPub {
+		clientId = 0
+	}
+	s.AllowIp(ip, clientId, time.Now().Add(time.Hour*time.Duration(hours)))
+}
+
+// AllowIp authorises ip for ip_limit until the given time: clientId 0 opens
+// every client's tunnels (admin web login), otherwise only that client's.
+func (s *Bridge) AllowIp(ip string, clientId int, until time.Time) {
+	s.Register.Store(strconv.Itoa(clientId)+"|"+ip, until)
+}
+
+func (s *Bridge) ipAllowed(clientId int, ip string) bool {
+	for _, id := range []int{0, clientId} {
+		if v, ok := s.Register.Load(strconv.Itoa(id) + "|" + ip); ok && v.(time.Time).After(time.Now()) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Bridge) SendLinkInfo(clientId int, link *conn.Link, t *file.Tunnel) (target net.Conn, err error) {
@@ -467,13 +498,8 @@ func (s *Bridge) SendLinkInfo(clientId int, link *conn.Link, t *file.Tunnel) (ta
 	if v, ok := s.Client.Load(clientId); ok {
 		//If ip is restricted to do ip verification
 		if file.GetDb().GetGlobalSettings().IpLimit {
-			ip := common.GetIpByAddr(link.RemoteAddr)
-			if v, ok := s.Register.Load(ip); !ok {
-				return nil, errors.New(fmt.Sprintf("The ip %s is not in the validation list", ip))
-			} else {
-				if !v.(time.Time).After(time.Now()) {
-					return nil, errors.New(fmt.Sprintf("The validity of the ip %s has expired", ip))
-				}
+			if ip := common.GetIpByAddr(link.RemoteAddr); !s.ipAllowed(clientId, ip) {
+				return nil, errors.New(fmt.Sprintf("The ip %s is not in the validation list or has expired", ip))
 			}
 		}
 		var tunnel *nps_mux.Mux
