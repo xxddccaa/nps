@@ -48,6 +48,10 @@ type securityEnv struct {
 	baseline                                   map[string]string
 	persisted                                  []string
 	warnedRecovered                            bool
+	// strictPanics makes a per-connection recovered panic a failure, for tests
+	// whose inputs the server is expected to handle without panicking.
+	strictPanics bool
+	seenPanics   int
 }
 
 func randomHex(t *testing.T, n int) string {

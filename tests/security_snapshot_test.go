@@ -236,6 +236,10 @@ func (e *securityEnv) assertAlive(t *testing.T, after string) {
 				t.Fatalf("%s contains %q after %s:\n%s", name, m, after, tail(filepath.Join(e.dir, name), 3000))
 			}
 		}
+		if n := bytes.Count(b, []byte(recoveredPanicMarker)); e.strictPanics && n > e.seenPanics {
+			e.seenPanics = n
+			t.Fatalf("nps panicked while parsing a request (recovered per connection) after %s:\n%s", after, tail(filepath.Join(e.dir, name), 3000))
+		}
 		if !e.warnedRecovered && bytes.Contains(b, []byte(recoveredPanicMarker)) {
 			e.warnedRecovered = true
 			t.Logf("nps recovered a panic in a config connection (seen after %s):\n%s", after, tail(filepath.Join(e.dir, name), 3000))
