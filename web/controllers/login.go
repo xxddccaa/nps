@@ -239,6 +239,6 @@ func (self *LoginController) Register() {
 }
 
 func (self *LoginController) Out() {
-	self.SetSession("auth", false)
+	self.DestroySession()
 	self.Redirect(beego.AppConfig.String("web_base_url")+"/login/index", 302)
 }

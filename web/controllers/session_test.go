@@ -46,6 +46,9 @@ func TestLogoutDestroysSession(t *testing.T) {
 	c := loginAdmin(t)
 	sid := sessionCookie(c)
 	get(t, c, "/login/out")
+	if cookie := sessionCookie(c); cookie != "" {
+		t.Fatalf("logout kept the session cookie: %q", cookie)
+	}
 	if r := get(t, browserWithSession(t, sid), "/index/index"); r.Code != 302 {
 		t.Fatalf("session still valid after logout (%d)", r.Code)
 	}
