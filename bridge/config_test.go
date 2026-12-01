@@ -276,3 +276,31 @@ func TestConfigChannelRegisteredClientHasDefaultTunnelLimit(t *testing.T) {
 	npc.send(common.NEW_HOST, &file.Host{Host: "quota-extra.example.test", Target: &file.Target{TargetStr: "127.0.0.1:80"}})
 	npc.mustReply(false)
 }
+
+// secret and p2p tunnels have no server port. A sender that supplies Ports
+// anyway used to push the loop into the multi-port branch, which indexes the
+// target list by port and ran off its end.
+func TestConfigChannelSecretTaskIgnoresServerPorts(t *testing.T) {
+	tb := newTestBridge(t)
+	for _, mode := range []string{"secret", "p2p"} {
+		t.Run(mode, func(t *testing.T) {
+			owner := newDbClient(t, "cfg-secret-ports-"+mode, true)
+			npc := tb.startConfig(t, false, owner)
+			npc.send(common.NEW_TASK, &file.Tunnel{
+				Mode: mode, Ports: "20001,20002", Password: "pw-" + mode,
+				Target: &file.Target{TargetStr: "127.0.0.1:22"},
+			})
+			npc.mustReply(true)
+			var got []*file.Tunnel
+			file.GetDb().JsonDb.Tasks.Range(func(_, v interface{}) bool {
+				if tl := v.(*file.Tunnel); tl.Client == owner {
+					got = append(got, tl)
+				}
+				return true
+			})
+			if len(got) != 1 || got[0].Port != 0 || got[0].Target.TargetStr != "127.0.0.1:22" {
+				t.Fatalf("expected one port-less %s tunnel, got %d: %+v", mode, len(got), got)
+			}
+		})
+	}
+}

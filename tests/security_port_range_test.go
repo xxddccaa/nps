@@ -76,8 +76,23 @@ func TestSecurityNewTaskPortLimits(t *testing.T) {
 			t.Errorf("first port %d of the refused range is listening", base)
 		}
 		refused(t, "full port range", "udp", "1-65535", "1-65535", "127.0.0.1")
+	})
+
+	t.Run("secret and p2p ignore the port range", func(t *testing.T) {
+		// The range would be 65535 listeners if it were honoured; these modes
+		// have no server port, so one port-less tunnel is stored and nothing binds.
 		for _, mode := range []string{"secret", "p2p"} {
-			refused(t, mode+" with a huge port range", mode, "1-65535", e.echoAddr, "")
+			ch, vkey := registerAttacker(t, e, "attacker-marker-ports-"+mode)
+			body := e.taskBody(t, mode, "", e.echoAddr)
+			body["Ports"] = "1-65535"
+			if !ch.newTask(body) {
+				t.Fatalf("%s with a huge port range was refused", mode)
+			}
+			tunnels := e.snapshot(t).tunnelsOfVkey(vkey)
+			if len(tunnels) != 1 || tunnels[0]["Port"] != float64(0) {
+				t.Fatalf("%s: want one tunnel without a port, got %v", mode, tunnels)
+			}
+			e.assertIntact(t, mode+" with a huge port range")
 		}
 	})
 

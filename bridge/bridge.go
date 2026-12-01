@@ -689,12 +689,15 @@ loop:
 			} else {
 				ports := common.GetPorts(t.Ports)
 				targets := common.GetPorts(t.Target.TargetStr)
-				if len(ports) > 1 && (t.Mode == "tcp" || t.Mode == "udp") && (len(ports) != len(targets)) {
+				if t.Mode == "secret" || t.Mode == "p2p" {
+					// These modes have no server port; honouring a sender-supplied
+					// range would take the multi-port branch below and index the
+					// target list out of range.
+					ports = []int{0}
+				} else if len(ports) > 1 && (t.Mode == "tcp" || t.Mode == "udp") && (len(ports) != len(targets)) {
 					fail = true
 					c.WriteAddFail()
 					break loop
-				} else if t.Mode == "secret" || t.Mode == "p2p" {
-					ports = append(ports, 0)
 				}
 				if len(ports) == 0 || len(ports) > maxPortsPerTask {
 					fail = true

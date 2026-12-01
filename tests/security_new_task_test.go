@@ -74,19 +74,23 @@ func TestSecurityNewTaskModes(t *testing.T) {
 		})
 	}
 
-	// A server port on a secret/p2p task is not something npc sends. The handler
-	// panics on it (index out of range), which getConfig recovers per connection;
-	// the check is that this stays contained and leaves nothing behind.
+	// secret/p2p tunnels have no server port, so a sender-supplied one is
+	// ignored: the task is stored once without a port and nothing listens.
 	for _, mode := range []string{"secret", "p2p"} {
-		t.Run("contained/"+mode+" with a server port", func(t *testing.T) {
-			ch, _ := registerAttacker(t, e, "attacker-marker-secret-port")
+		t.Run("port-less/"+mode+" with a server port", func(t *testing.T) {
+			ch, vkey := registerAttacker(t, e, "attacker-marker-secret-port")
 			body := e.taskBody(t, mode, "", e.echoAddr)
-			body["Ports"] = strconv.Itoa(reservePort(t))
-			if ch.newTask(body) {
-				t.Fatalf("%s task with a server port was accepted", mode)
+			port := reservePort(t)
+			body["Ports"] = strconv.Itoa(port)
+			if !ch.newTask(body) {
+				t.Fatalf("%s task carrying a server port was refused", mode)
 			}
-			if !ch.closedByServer(bridgeIOTimeout) {
-				t.Error("channel stayed open")
+			tunnels := e.snapshot(t).tunnelsOfVkey(vkey)
+			if len(tunnels) != 1 || tunnels[0]["Port"] != float64(0) {
+				t.Fatalf("%s: want one tunnel without a port, got %v", mode, tunnels)
+			}
+			if listening(fmt.Sprintf("127.0.0.1:%d", port)) {
+				t.Errorf("%s task opened the sender-supplied port %d", mode, port)
 			}
 			e.assertIntact(t, mode+" task with a server port")
 		})
