@@ -579,7 +579,6 @@ func startNpcClientWithContext(ctx context.Context, id, server, vkey string, tls
 	store := getClientLogStore(id)
 	clientLogger := &trpcLogger{store: store}
 
-	client.SetTlsEnable(tlsEnable)
 	clientLogger.Info("启动 NPC 客户端: server=%s, vkey=%s, tls=%v", server, vkey, tlsEnable)
 
 	for {
@@ -609,6 +608,7 @@ func startNpcClientWithContext(ctx context.Context, id, server, vkey string, tls
 		statusMu.Unlock()
 
 		rpcClient := client.NewRPClient(server, vkey, connType, "", nil, disconnectTimeout)
+		rpcClient.SetTlsEnable(tlsEnable)
 
 		// 设置客户端的独立 logger
 		rpcClient.SetLogger(clientLogger)

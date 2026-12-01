@@ -30,12 +30,13 @@ type TRPClient struct {
 	p2pAddr        map[string]string
 	tunnel         *nps_mux.Mux
 	signal         *conn.Conn
-	ticker         *time.Ticker
 	cnf            *config.Config
 	disconnectTime int
 	once           sync.Once
 	closeCh        chan struct{} // closed when client is shutting down; stops ping
 	logger         Logger        // 每客户端独立的 logger，未设置时使用全局 logger
+	mu             sync.RWMutex
+	tlsEnabled     bool
 }
 
 // Logger 客户端日志接口，GUI / CLI 均可注入实现
@@ -48,7 +49,12 @@ type Logger interface {
 
 // new client
 func NewRPClient(svraddr string, vKey string, bridgeConnType string, proxyUrl string, cnf *config.Config, disconnectTime int) *TRPClient {
+	tlsEnabled := GetTlsEnable()
+	if cnf != nil && cnf.CommonConfig != nil {
+		tlsEnabled = cnf.CommonConfig.TlsEnable
+	}
 	return &TRPClient{
+		tlsEnabled:     tlsEnabled,
 		svrAddr:        svraddr,
 		p2pAddr:        make(map[string]string, 0),
 		vKey:           vKey,
@@ -64,37 +70,58 @@ func NewRPClient(svraddr string, vKey string, bridgeConnType string, proxyUrl st
 
 // SetLogger 设置客户端的独立 logger
 func (s *TRPClient) SetLogger(logger Logger) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.logger = logger
+}
+
+func (s *TRPClient) SetTlsEnable(enabled bool) {
+	s.mu.Lock()
+	s.tlsEnabled = enabled
+	s.mu.Unlock()
+}
+
+func (s *TRPClient) newConn(connectionType string) (*conn.Conn, error) {
+	s.mu.RLock()
+	tlsEnabled := s.tlsEnabled
+	s.mu.RUnlock()
+	return newConnWithTLS(s.bridgeConnType, s.vKey, s.svrAddr, connectionType, s.proxyUrl, tlsEnabled)
+}
+
+func (s *TRPClient) getLogger() Logger {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.logger
 }
 
 // log 辅助方法：如果设置了独立 logger 就使用，否则使用全局 logger
 func (s *TRPClient) logInfo(format string, v ...interface{}) {
-	if s.logger != nil {
-		s.logger.Info(format, v...)
+	if logger := s.getLogger(); logger != nil {
+		logger.Info(format, v...)
 	} else {
 		logs.Info(format, v...)
 	}
 }
 
 func (s *TRPClient) logError(format string, v ...interface{}) {
-	if s.logger != nil {
-		s.logger.Error(format, v...)
+	if logger := s.getLogger(); logger != nil {
+		logger.Error(format, v...)
 	} else {
 		logs.Error(format, v...)
 	}
 }
 
 func (s *TRPClient) logWarn(format string, v ...interface{}) {
-	if s.logger != nil {
-		s.logger.Warn(format, v...)
+	if logger := s.getLogger(); logger != nil {
+		logger.Warn(format, v...)
 	} else {
 		logs.Warn(format, v...)
 	}
 }
 
 func (s *TRPClient) logTrace(format string, v ...interface{}) {
-	if s.logger != nil {
-		s.logger.Trace(format, v...)
+	if logger := s.getLogger(); logger != nil {
+		logger.Trace(format, v...)
 	} else {
 		logs.Trace(format, v...)
 	}
@@ -102,51 +129,84 @@ func (s *TRPClient) logTrace(format string, v ...interface{}) {
 
 // IsConnected 返回客户端是否已成功连接到服务器
 func (s *TRPClient) IsConnected() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.signal != nil
 }
 
-var NowStatus int
-var CloseClient bool
+func (s *TRPClient) isClosed() bool {
+	select {
+	case <-s.closeCh:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *TRPClient) waitRetry() bool {
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-s.closeCh:
+		return false
+	case <-timer.C:
+		return true
+	}
+}
 
 // start
 func (s *TRPClient) Start() {
-	CloseClient = false
 retry:
-	if CloseClient {
+	if s.isClosed() {
 		return
 	}
-	NowStatus = 0
-	c, err := NewConn(s.bridgeConnType, s.vKey, s.svrAddr, common.WORK_MAIN, s.proxyUrl)
+	c, err := s.newConn(common.WORK_MAIN)
 	if err != nil {
 		s.logError("The connection server failed and will be reconnected in five seconds, error", err.Error())
-		time.Sleep(time.Second * 5)
-		goto retry
+		if s.waitRetry() {
+			goto retry
+		}
+		return
 	}
 	if c == nil {
 		s.logError("Error data from server, and will be reconnected in five seconds")
-		time.Sleep(time.Second * 5)
-		goto retry
+		if s.waitRetry() {
+			goto retry
+		}
+		return
 	}
 	s.logInfo("Successful connection with server %s", s.svrAddr)
 	//monitor the connection
-	go s.ping()
+	s.mu.Lock()
+	if s.isClosed() {
+		s.mu.Unlock()
+		c.Close()
+		return
+	}
 	s.signal = c
+	s.mu.Unlock()
+	go s.ping()
 	//start a channel connection
 	go s.newChan()
 	//start health check if the it's open
 	if s.cnf != nil && len(s.cnf.Healths) > 0 {
-		go heathCheck(s.cnf.Healths, s.signal)
+		go heathCheck(s.cnf.Healths, c)
 	}
-	NowStatus = 1
 	//msg connection, eg udp
 	s.handleMain()
 }
 
 // handle main connection
 func (s *TRPClient) handleMain() {
+	s.mu.RLock()
+	signal := s.signal
+	s.mu.RUnlock()
+	if signal == nil {
+		return
+	}
 mainLoop:
 	for {
-		flags, err := s.signal.ReadFlag()
+		flags, err := signal.ReadFlag()
 		if err != nil {
 			s.logError("Accept server data error %s, end this service", err.Error())
 			break
@@ -154,18 +214,18 @@ mainLoop:
 		switch flags {
 		case common.REPORT_LOCAL_IP:
 			// server requests private/LAN IPs (new nps); ignore failures so main loop continues
-			localIPs := common.GetLocalIPs(s.signal.Conn)
-			if err := s.signal.WriteLenContent([]byte(localIPs)); err != nil {
+			localIPs := common.GetLocalIPs(signal.Conn)
+			if err := signal.WriteLenContent([]byte(localIPs)); err != nil {
 				s.logWarn("report local ip failed: %s", err.Error())
 			} else {
 				s.logInfo("reported local addr: %s", localIPs)
 			}
 		case common.NEW_UDP_CONN:
 			//read server udp addr and password
-			if lAddr, err := s.signal.GetShortLenContent(); err != nil {
+			if lAddr, err := signal.GetShortLenContent(); err != nil {
 				s.logWarn(err.Error())
 				break mainLoop
-			} else if pwd, err := s.signal.GetShortLenContent(); err == nil {
+			} else if pwd, err := signal.GetShortLenContent(); err == nil {
 				var localAddr string
 				//The local port remains unchanged for a certain period of time
 				if v, ok := s.p2pAddr[crypt.Md5(string(pwd)+strconv.Itoa(int(time.Now().Unix()/100)))]; !ok {
@@ -220,7 +280,7 @@ func (s *TRPClient) newUdpConn(localAddr, rAddr string, md5Password string) {
 
 // pmux tunnel
 func (s *TRPClient) newChan() {
-	tunnel, err := NewConn(s.bridgeConnType, s.vKey, s.svrAddr, common.WORK_CHAN, s.proxyUrl)
+	tunnel, err := s.newConn(common.WORK_CHAN)
 	if err != nil {
 		// WORK_MAIN may already be up; without Close the client stays half-connected
 		// (handleMain blocks, outer reconnect loop never runs). See #115.
@@ -228,9 +288,17 @@ func (s *TRPClient) newChan() {
 		s.Close()
 		return
 	}
-	s.tunnel = nps_mux.NewMux(tunnel.Conn, s.bridgeConnType, s.disconnectTime)
+	multiplexer := nps_mux.NewMux(tunnel.Conn, s.bridgeConnType, s.disconnectTime)
+	s.mu.Lock()
+	if s.isClosed() {
+		s.mu.Unlock()
+		multiplexer.Close()
+		return
+	}
+	s.tunnel = multiplexer
+	s.mu.Unlock()
 	for {
-		src, err := s.tunnel.Accept()
+		src, err := multiplexer.Accept()
 		if err != nil {
 			s.logWarn(err.Error())
 			s.Close()
@@ -412,14 +480,17 @@ func (s *TRPClient) handleUdp(serverConn net.Conn) {
 
 // Whether the monitor channel is closed
 func (s *TRPClient) ping() {
-	s.ticker = time.NewTicker(time.Second * 5)
-	defer s.ticker.Stop()
+	ticker := time.NewTicker(time.Second * 5)
+	defer ticker.Stop()
 	for {
 		select {
-		case <-s.ticker.C:
+		case <-ticker.C:
 			// tunnel still nil: newChan failed or still connecting; if Close already ran, closeCh fires.
 			// tunnel established then closed: tear down so outer loop can reconnect.
-			if s.tunnel != nil && s.tunnel.IsClose() {
+			s.mu.RLock()
+			tunnel := s.tunnel
+			s.mu.RUnlock()
+			if tunnel != nil && tunnel.IsClose() {
 				s.Close()
 				return
 			}
@@ -434,18 +505,20 @@ func (s *TRPClient) Close() {
 }
 
 func (s *TRPClient) closing() {
-	CloseClient = true
-	NowStatus = 0
 	// unblock ping; safe: closing runs only once via once.Do
 	select {
 	case <-s.closeCh:
 	default:
 		close(s.closeCh)
 	}
-	if s.tunnel != nil {
-		_ = s.tunnel.Close()
+	s.mu.Lock()
+	tunnel, signal := s.tunnel, s.signal
+	s.tunnel, s.signal = nil, nil
+	s.mu.Unlock()
+	if tunnel != nil {
+		_ = tunnel.Close()
 	}
-	if s.signal != nil {
-		_ = s.signal.Close()
+	if signal != nil {
+		_ = signal.Close()
 	}
 }

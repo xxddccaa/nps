@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"ehang.io/nps/lib/common"
@@ -30,14 +31,14 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-var tlsEnable1 = false
+var defaultTLS atomic.Bool
 
-func SetTlsEnable(tlsEnable11 bool) {
-	tlsEnable1 = tlsEnable11
+func SetTlsEnable(enabled bool) {
+	defaultTLS.Store(enabled)
 }
 
 func GetTlsEnable() bool {
-	return tlsEnable1
+	return defaultTLS.Load()
 }
 
 func GetTaskStatus(path string) {
@@ -195,6 +196,10 @@ re:
 
 // Create a new connection with the server and verify it
 func NewConn(tp string, vkey string, server string, connType string, proxyUrl string) (*conn.Conn, error) {
+	return newConnWithTLS(tp, vkey, server, connType, proxyUrl, GetTlsEnable())
+}
+
+func newConnWithTLS(tp string, vkey string, server string, connType string, proxyUrl string, tlsEnabled bool) (*conn.Conn, error) {
 	var err error
 	var connection net.Conn
 	var sess *kcp.UDPSession
@@ -215,7 +220,7 @@ func NewConn(tp string, vkey string, server string, connType string, proxyUrl st
 				connection, err = NewHttpProxyConn(u, server)
 			}
 		} else {
-			if GetTlsEnable() {
+			if tlsEnabled {
 				//tls 流量加密
 				conf := &tls.Config{
 					InsecureSkipVerify: true,
