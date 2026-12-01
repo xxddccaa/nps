@@ -3,9 +3,11 @@ package proxy
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
+	"sync"
 
 	"ehang.io/nps/lib/common"
 	"ehang.io/nps/lib/conn"
@@ -282,48 +284,17 @@ func (s *Sock5ModeServer) handleUDP(c net.Conn) {
 		return
 	}
 
-	var clientAddr net.Addr
-	// copy buffer
+	relay := &udpAssociate{reply: reply, target: target, clientIP: clientIp}
 	go func() {
-		b := common.BufPoolUdp.Get().([]byte)
-		defer common.BufPoolUdp.Put(b)
 		defer c.Close()
-
-		for {
-			n, laddr, err := reply.ReadFrom(b)
-			if err != nil {
-				logs.Error("read data from %s err %s", reply.LocalAddr().String(), err.Error())
-				return
-			}
-			if clientAddr == nil {
-				clientAddr = laddr
-			}
-			if _, err := target.Write(b[:n]); err != nil {
-				logs.Error("write data to client error", err.Error())
-				return
-			}
+		if err := relay.fromClient(); err != nil {
+			logs.Trace("socks5 udp from client: %v", err)
 		}
 	}()
-
 	go func() {
-		var l int32
-		b := common.BufPoolUdp.Get().([]byte)
-		defer common.BufPoolUdp.Put(b)
 		defer c.Close()
-		for {
-			if err := binary.Read(target, binary.LittleEndian, &l); err != nil || l >= common.PoolSizeUdp || l <= 0 {
-				logs.Warn("read len bytes error", err.Error())
-				return
-			}
-			binary.Read(target, binary.LittleEndian, b[:l])
-			if err != nil {
-				logs.Warn("read data form client error", err.Error())
-				return
-			}
-			if _, err := reply.WriteTo(b[:l], clientAddr); err != nil {
-				logs.Warn("write data to user ", err.Error())
-				return
-			}
+		if err := relay.toClient(); err != nil {
+			logs.Trace("socks5 udp to client: %v", err)
 		}
 	}()
 
@@ -335,6 +306,76 @@ func (s *Sock5ModeServer) handleUDP(c net.Conn) {
 		if err != nil {
 			c.Close()
 			return
+		}
+	}
+}
+
+// udpAssociate relays one SOCKS5 UDP ASSOCIATE session between the client's
+// UDP socket (reply) and the npc tunnel (target, length-prefixed frames).
+type udpAssociate struct {
+	reply    net.PacketConn
+	target   io.ReadWriter
+	clientIP net.IP
+
+	mu         sync.Mutex
+	clientAddr net.Addr
+}
+
+// accept admits datagrams only from the IP of the TCP control connection
+// (RFC 1928 section 7) and then only from the first source address seen, so
+// other hosts can neither inject traffic nor redirect the replies.
+func (u *udpAssociate) accept(addr net.Addr) bool {
+	ua, ok := addr.(*net.UDPAddr)
+	if !ok || !ua.IP.Equal(u.clientIP) {
+		return false
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.clientAddr == nil {
+		u.clientAddr = addr
+	}
+	return u.clientAddr.String() == addr.String()
+}
+
+func (u *udpAssociate) fromClient() error {
+	b := common.BufPoolUdp.Get().([]byte)
+	defer common.BufPoolUdp.Put(b)
+	for {
+		n, addr, err := u.reply.ReadFrom(b)
+		if err != nil {
+			return err
+		}
+		if !u.accept(addr) {
+			continue
+		}
+		if _, err := u.target.Write(b[:n]); err != nil {
+			return err
+		}
+	}
+}
+
+func (u *udpAssociate) toClient() error {
+	b := common.BufPoolUdp.Get().([]byte)
+	defer common.BufPoolUdp.Put(b)
+	for {
+		var l int32
+		if err := binary.Read(u.target, binary.LittleEndian, &l); err != nil {
+			return err
+		}
+		if l <= 0 || int(l) >= common.PoolSizeUdp {
+			return fmt.Errorf("invalid udp frame length %d", l)
+		}
+		if _, err := io.ReadFull(u.target, b[:l]); err != nil {
+			return err
+		}
+		u.mu.Lock()
+		addr := u.clientAddr
+		u.mu.Unlock()
+		if addr == nil {
+			continue // the client has not sent anything yet
+		}
+		if _, err := u.reply.WriteTo(b[:l], addr); err != nil {
+			return err
 		}
 	}
 }
