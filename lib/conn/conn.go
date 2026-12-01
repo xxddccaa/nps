@@ -209,14 +209,14 @@ func (s *Conn) GetHostInfo() (h *file.Host, err error) {
 
 //get task info
 func (s *Conn) GetConfigInfo() (c *file.Client, err error) {
-	err = s.getInfo(&c)
-	c.NoStore = true
-	c.Status = true
-	if c.Flow == nil {
-		c.Flow = new(file.Flow)
+	var in *file.Client
+	if err = s.getInfo(&in); err != nil {
+		return nil, err
 	}
-	c.NoDisplay = false
-	return
+	if in == nil {
+		return nil, errors.New("empty client config")
+	}
+	return file.NewConfigModeClient(in), nil
 }
 
 //get task info

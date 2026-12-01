@@ -13,16 +13,10 @@ func TestConfigChannelRegistersClientHostAndTask(t *testing.T) {
 	pub := newPubClient(t, "cfg-pub-key-1")
 	npc := tb.startConfig(t, true, pub)
 
-	npc.send(common.NEW_CONF, &file.Client{VerifyKey: "cfg-new-vkey-1", Remark: "cfg", Cnf: &file.Config{}})
-	npc.mustReply(true)
-	if got := npc.readString(len("cfg-new-vkey-1")); got != "cfg-new-vkey-1" {
-		t.Fatalf("server echoed vkey %q", got)
-	}
-	created := clientByVkey("cfg-new-vkey-1")
-	if created == nil || !created.NoStore {
+	created := npc.registerClient(&file.Client{Remark: "cfg", Cnf: &file.Config{}})
+	if !created.NoStore {
 		t.Fatalf("config client not stored as temporary: %+v", created)
 	}
-	t.Cleanup(func() { cleanupClient(created.Id) })
 
 	npc.send(common.NEW_HOST, &file.Host{Host: "cfg1.example.test", Target: &file.Target{TargetStr: "127.0.0.1:80"}})
 	npc.mustReply(true)
@@ -62,5 +56,56 @@ func TestConfigChannelRejectsPortTargetCountMismatch(t *testing.T) {
 	npc.mustReply(false)
 	if opened := tb.openedTasks(); len(opened) != 0 {
 		t.Fatalf("mismatched range opened %d tasks", len(opened))
+	}
+}
+
+// NEW_CONF used to unmarshal a whole Client, keeping the sender's Id, so a
+// public-vkey holder could replace any existing client and grant itself
+// admin-only fields.
+func TestConfigChannelCannotOverwriteExistingClient(t *testing.T) {
+	tb := newTestBridge(t)
+	pub := newPubClient(t, "cfg-pub-key-2")
+	victim := newDbClient(t, "victim-vkey-0001", false)
+	npc := tb.startConfig(t, true, pub)
+
+	created := npc.registerClient(&file.Client{
+		Id: victim.Id, VerifyKey: "victim-vkey-0001", Remark: "x", Cnf: &file.Config{U: "u", P: "p"},
+		ConfigConnAllow: true, MaxTunnelNum: 999, IpWhite: true, ExpireTime: "", NoDisplay: true,
+		BlackIpList: []string{"1.2.3.4"}, Flow: &file.Flow{FlowLimit: 7, InletFlow: -100},
+	})
+
+	got, err := file.GetDb().GetClient(victim.Id)
+	if err != nil || got != victim || got.VerifyKey != "victim-vkey-0001" {
+		t.Fatalf("victim client replaced: %+v, %v", got, err)
+	}
+	if created.VerifyKey == victim.VerifyKey || created.Id == victim.Id || created.ConfigConnAllow || created.MaxTunnelNum != 0 || created.IpWhite ||
+		created.NoDisplay || len(created.BlackIpList) != 0 || created.Flow.InletFlow != 0 {
+		t.Fatalf("privileged fields accepted: %+v", created)
+	}
+	if created.Cnf.U != "u" || created.Cnf.P != "p" || created.Flow.FlowLimit != 7 || created.Remark != "x" {
+		t.Fatalf("npc config fields dropped: %+v cnf=%+v flow=%+v", created, created.Cnf, created.Flow)
+	}
+}
+
+func TestConfigChannelNewConfRequiresPublicKey(t *testing.T) {
+	tb := newTestBridge(t)
+	owner := newDbClient(t, "cfg-owner-3", true)
+	npc := tb.startConfig(t, false, owner)
+	before := countClients()
+	npc.send(common.NEW_CONF, &file.Client{Cnf: &file.Config{}})
+	npc.mustReply(false)
+	if countClients() != before {
+		t.Fatal("non-public connection registered a new client")
+	}
+}
+
+func TestConfigChannelPublicKeyMustRegisterBeforeTasks(t *testing.T) {
+	tb := newTestBridge(t)
+	pub := newPubClient(t, "cfg-pub-key-3")
+	npc := tb.startConfig(t, true, pub)
+	npc.send(common.NEW_TASK, &file.Tunnel{Mode: "tcp", Ports: strconv.Itoa(freePort(t)), Target: &file.Target{TargetStr: "22"}})
+	npc.mustReply(false)
+	if pub.GetTunnelNum() != 0 || len(tb.openedTasks()) != 0 {
+		t.Fatal("task attached to the shared public client")
 	}
 }

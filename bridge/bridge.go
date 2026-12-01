@@ -516,6 +516,9 @@ func (s *Bridge) ping() {
 // get config and add task from client config
 func (s *Bridge) getConfig(c *conn.Conn, isPub bool, client *file.Client) {
 	var fail bool
+	// Over a public-vkey connection tasks and hosts may only be added to the
+	// client registered by NEW_CONF, never to the shared public client.
+	registered := !isPub
 loop:
 	for {
 		flag, err := c.ReadFlag()
@@ -551,24 +554,28 @@ loop:
 				binary.Write(c, binary.LittleEndian, []byte(str))
 			}
 		case common.NEW_CONF:
-			var err error
-			if client, err = c.GetConfigInfo(); err != nil {
+			// Read the whole frame before refusing so npc gets the fail byte
+			// instead of a reset. npc only registers over a public-vkey connection.
+			newClient, err := c.GetConfigInfo()
+			if err != nil || !isPub || registered {
 				fail = true
 				c.WriteAddFail()
 				break loop
 			} else {
+				client = newClient
 				if err = file.GetDb().NewClient(client); err != nil {
 					fail = true
 					c.WriteAddFail()
 					break loop
 				}
+				registered = true
 				c.WriteAddOk()
 				c.Write([]byte(client.VerifyKey))
 				s.Client.Store(client.Id, NewClient(nil, nil, nil, ""))
 			}
 		case common.NEW_HOST:
 			h, err := c.GetHostInfo()
-			if err != nil {
+			if err != nil || !registered {
 				fail = true
 				c.WriteAddFail()
 				break loop
@@ -590,7 +597,7 @@ loop:
 				c.WriteAddOk()
 			}
 		case common.NEW_TASK:
-			if t, err := c.GetTaskInfo(); err != nil {
+			if t, err := c.GetTaskInfo(); err != nil || !registered {
 				fail = true
 				c.WriteAddFail()
 				break loop

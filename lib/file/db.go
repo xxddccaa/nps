@@ -384,6 +384,10 @@ reset:
 		} else {
 			c.Id = int(s.JsonDb.GetClientId())
 		}
+	} else if _, exists := s.JsonDb.Clients.Load(c.Id); exists {
+		clientIdLock.Unlock()
+		c.Rate.Stop()
+		return errors.New("client id already exists")
 	}
 	s.JsonDb.Clients.Store(c.Id, c)
 	clientIdLock.Unlock()

@@ -226,6 +226,27 @@ func cleanupClient(id int) {
 	_ = db.DelClient(id)
 }
 
+// registerClient performs npc's NEW_CONF step: npc reads back a 16-byte vkey
+// (client/control.go) and uses it for the rest of the session.
+func (f *fakeNpc) registerClient(in *file.Client) *file.Client {
+	f.t.Helper()
+	f.send(common.NEW_CONF, in)
+	f.mustReply(true)
+	vkey := f.readString(16)
+	c := clientByVkey(vkey)
+	if c == nil {
+		f.t.Fatalf("no client stored for returned vkey %q", vkey)
+	}
+	f.t.Cleanup(func() { cleanupClient(c.Id) })
+	return c
+}
+
+func countClients() int {
+	n := 0
+	file.GetDb().JsonDb.Clients.Range(func(_, _ interface{}) bool { n++; return true })
+	return n
+}
+
 func clientByVkey(vkey string) *file.Client {
 	var found *file.Client
 	file.GetDb().JsonDb.Clients.Range(func(_, v interface{}) bool {

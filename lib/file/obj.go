@@ -1,6 +1,7 @@
 package file
 
 import (
+	"ehang.io/nps/lib/crypt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -79,6 +80,30 @@ func NewClient(vKey string, noStore bool, noDisplay bool) *Client {
 		RWMutex:   sync.RWMutex{},
 		NoDisplay: noDisplay,
 	}
+}
+
+// NewConfigModeClient builds the temporary client registered by npc's
+// config-file mode. Only the fields npc sends (lib/config dealCommon) are kept:
+// the rest, such as Id or ConfigConnAllow, is admin-controlled and must not be
+// set by whoever holds the public vkey. npc reads back exactly 16 bytes of
+// vkey, so the server always issues one of that length.
+func NewConfigModeClient(in *Client) *Client {
+	c := NewClient(crypt.GetRandomString(16), true, false)
+	c.Remark = in.Remark
+	c.WebUserName = in.WebUserName
+	c.WebPassword = in.WebPassword
+	c.RateLimit = in.RateLimit
+	c.MaxConn = in.MaxConn
+	if in.Cnf != nil {
+		c.Cnf.U = in.Cnf.U
+		c.Cnf.P = in.Cnf.P
+		c.Cnf.Compress = in.Cnf.Compress
+		c.Cnf.Crypt = in.Cnf.Crypt
+	}
+	if in.Flow != nil {
+		c.Flow.FlowLimit = in.Flow.FlowLimit
+	}
+	return c
 }
 
 func (s *Client) CutConn() {
