@@ -479,9 +479,11 @@ func initConfig(confDir string) {
 		webPassword := crypt.GetRandomString(8)
 		authKey := crypt.GetRandomString(8)
 		authCryptKey := crypt.GetRandomString(16)
+		publicVkey := crypt.GetRandomString(16)
 		content := strings.Replace(defaultNpsConf, "web_password=123", "web_password="+webPassword, 1)
 		content = strings.Replace(content, "auth_key=123", "auth_key="+authKey, 1)
 		content = strings.Replace(content, "auth_crypt_key =213", "auth_crypt_key ="+authCryptKey, 1)
+		content = strings.Replace(content, "public_vkey=123", "public_vkey="+publicVkey, 1)
 		f, err := os.Create(confPath)
 		if err != nil {
 			return
@@ -492,6 +494,7 @@ func initConfig(confDir string) {
 		logs.Info("Web login username: admin, password:", webPassword)
 		logs.Info("auth_key:", authKey)
 		logs.Info("auth_crypt_key:", authCryptKey)
+		logs.Info("public_vkey:", publicVkey)
 	}
 	// 全新安装直接生成默认 global.json；升级场景交给 MigrateGlobalFromAppConfig
 	// 从已有的 nps.conf 迁移，避免覆盖用户原有配置。

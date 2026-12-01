@@ -37,6 +37,9 @@ func init() {
 func InitFromCsv() {
 	//Add a public password
 	if vkey := beego.AppConfig.String("public_vkey"); vkey != "" {
+		if vkey == "123" {
+			logs.Warn("public_vkey is the well-known default 123: anyone can register clients and tunnels through the bridge. Set a random value or leave it empty in nps.conf")
+		}
 		c := file.NewClient(vkey, true, true)
 		file.GetDb().NewClient(c)
 		RunList.Store(c.Id, nil)
