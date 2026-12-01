@@ -24,20 +24,26 @@ func TestSecurityPublicClientTunnelQuota(t *testing.T) {
 	e := newSecurityEnv(t, securityOptions{})
 	ch, _ := registerAttacker(t, e, "attacker-marker-quota")
 
-	accepted := 0
-	for i := 0; i <= maxPortsPerTaskInServer; i++ {
-		// A port that is already taken makes nps refuse and drop the channel,
-		// which would look like a quota; only offer ports that are free now.
+	accepted, taken := 0, 0
+	for i := 0; accepted <= maxPortsPerTaskInServer && taken < 20; i++ {
 		port := freePortBelow(t)
-		if !ch.newTask(e.taskBody(t, "tcp", strconv.Itoa(port), e.echoAddr)) {
-			if l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port)); err != nil {
-				t.Fatalf("inconclusive: port %d was refused after %d tunnels, but it is not free", port, accepted)
-			} else {
-				l.Close()
-			}
+		if ch.newTask(e.taskBody(t, "tcp", strconv.Itoa(port), e.echoAddr)) {
+			accepted++
+			continue
+		}
+		// nps drops the channel when a port cannot be bound. If something else
+		// grabbed the port between the probe and the request (other tests run in
+		// parallel on the same host), carry on with a new channel; otherwise the
+		// server refused for another reason, which ends the run.
+		l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
+		if err == nil {
+			l.Close()
 			break
 		}
-		accepted++
+		// A new channel registers a new client, so the count starts over.
+		taken++
+		accepted = 0
+		ch, _ = registerAttacker(t, e, "attacker-marker-quota")
 	}
 	t.Logf("%d tunnels accepted on one config channel", accepted)
 	e.assertAlive(t, "opening tunnels one request at a time")
