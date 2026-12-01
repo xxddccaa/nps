@@ -137,9 +137,9 @@
                         </span>
                     </li>
                     <li>
-                        <a href="{{.web_base_url}}/login/out">
+                        <button type="button" class="btn btn-link" id="nps-logout">
                             <i class="fa fa-sign-in-alt"></i><span langtag="word-logout"></span>
-                        </a>
+                        </button>
                     </li>
                 </ul>
             </nav>
@@ -161,6 +161,28 @@
 
 <script>
     window.nps = { "web_base_url": {{.web_base_url}}, "version": "{{.version}}" }
+    $('#nps-logout').on('click', function () {
+        var button = $(this);
+        if (button.prop('disabled')) return;
+        button.prop('disabled', true);
+        $.ajax({
+            type: 'POST',
+            url: window.nps.web_base_url + '/login/out',
+            success: function (response) {
+                window.location.href = response && typeof response.login_url === 'string' && response.login_url
+                    ? response.login_url : window.nps.web_base_url + '/login/index';
+            },
+            error: function (xhr) {
+                if (xhr.status !== 401) {
+                    var message = xhr.responseJSON && xhr.responseJSON.msg || 'Logout failed';
+                    toastr.error(langreply(message));
+                }
+            },
+            complete: function () {
+                button.prop('disabled', false);
+            }
+        });
+    });
 /*     googleTranslateElementInit()
     
      function googleTranslateElementInit() {
