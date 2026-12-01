@@ -49,6 +49,14 @@ func (s *BaseController) Prepare() {
 		s.Data["isAdmin"] = true
 	}
 	if s.GetSession("isAdmin") != nil && !s.GetSession("isAdmin").(bool) {
+		// The session outlives the account: re-check that the client still
+		// exists and is enabled (expired clients are disabled by the server).
+		if cl, err := file.GetDb().GetClient(s.GetSession("clientId").(int)); err != nil || !cl.Status {
+			s.DestroySession()
+			s.Redirect(beego.AppConfig.String("web_base_url")+"/login/index", 302)
+			s.StopRun()
+			return
+		}
 		s.Ctx.Input.SetData("client_id", s.GetSession("clientId").(int))
 		s.Ctx.Input.SetParam("client_id", strconv.Itoa(s.GetSession("clientId").(int)))
 		s.Data["isAdmin"] = false
@@ -265,6 +273,12 @@ func (s *BaseController) CheckUserAuth() {
 		return
 	}
 	if s.controllerName == "client" {
+		// Enabling, disabling and deleting accounts is the admin's call.
+		if s.actionName == "changestatus" || s.actionName == "del" {
+			s.Ctx.ResponseWriter.WriteHeader(http.StatusForbidden)
+			s.StopRun()
+			return
+		}
 		if s.actionName == "add" {
 			s.StopRun()
 			return

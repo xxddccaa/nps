@@ -149,12 +149,16 @@ func (s *ClientController) Edit() {
 				c.RateLimit = s.GetIntNoErr("rate_limit")
 				c.MaxConn = s.GetIntNoErr("max_conn")
 				c.MaxTunnelNum = s.GetIntNoErr("max_tunnel")
-			}
-			if s.GetString("flow_inlet") != "" {
-				c.Flow.InletFlow = int64(s.GetIntNoErr("flow_inlet"))
-			}
-			if s.GetString("flow_export") != "" {
-				c.Flow.ExportFlow = int64(s.GetIntNoErr("flow_export"))
+				// Usage counters, expiry and config-file access are quotas the
+				// admin grants; a client user could reset or extend them.
+				if s.GetString("flow_inlet") != "" {
+					c.Flow.InletFlow = int64(s.GetIntNoErr("flow_inlet"))
+				}
+				if s.GetString("flow_export") != "" {
+					c.Flow.ExportFlow = int64(s.GetIntNoErr("flow_export"))
+				}
+				c.ConfigConnAllow = s.GetBoolNoErr("config_conn_allow")
+				c.ExpireTime = normalizeExpireTime(s.getEscapeString("expire_time"))
 			}
 			c.Remark = remark
 			c.Cnf.U = s.getEscapeString("u")
@@ -165,7 +169,6 @@ func (s *ClientController) Edit() {
 				c.WebUserName = webUserName
 			}
 			c.WebPassword = webPassword
-			c.ConfigConnAllow = s.GetBoolNoErr("config_conn_allow")
 			c.IpWhite = s.GetBoolNoErr("ipwhite")
 			c.IpWhitePass = s.getEscapeString("ipwhitepass")
 			c.IpWhiteList = RemoveRepeatedElement(strings.Split(s.getEscapeString("ipwhitelist"), "\r\n"))
@@ -181,7 +184,6 @@ func (s *ClientController) Edit() {
 			}
 
 			c.BlackIpList = RemoveRepeatedElement(strings.Split(s.getEscapeString("blackiplist"), "\r\n"))
-			c.ExpireTime = normalizeExpireTime(s.getEscapeString("expire_time"))
 			file.GetDb().JsonDb.StoreClientsToJsonFile()
 		}
 		s.AjaxOk("save success")
