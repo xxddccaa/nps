@@ -62,22 +62,13 @@ export function GetAppVersion() {
 }
 
 /**
- * @returns {$CancellablePromise<{ [_ in string]?: string }>}
- */
-export function GetClientStates() {
-    return $Call.ByID(4274000306).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
-    }));
-}
-
-/**
  * GetConnectionLogs 获取指定客户端的连接日志（直接读内存缓冲，无需解析文件）
  * @param {string} clientId
  * @returns {$CancellablePromise<$models.ConnectionLog[]>}
  */
 export function GetConnectionLogs(clientId) {
     return $Call.ByID(1455453564, clientId).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType4($result);
+        return $$createType3($result);
     }));
 }
 
@@ -95,7 +86,7 @@ export function GetDefaultLogDir() {
  */
 export function GetGuiSettings() {
     return $Call.ByID(3468339871).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType4($result);
     }));
 }
 
@@ -104,7 +95,7 @@ export function GetGuiSettings() {
  */
 export function GetShortcuts() {
     return $Call.ByID(737927018).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType6($result);
     }));
 }
 
@@ -124,14 +115,6 @@ export function RemoveShortcut(name, addr, key) {
  */
 export function RestartApp() {
     return $Call.ByID(4246341431);
-}
-
-/**
- * @param {{ [_ in string]?: string }} m
- * @returns {$CancellablePromise<void>}
- */
-export function SaveClientStates(m) {
-    return $Call.ByID(2752835897, m);
 }
 
 /**
@@ -166,9 +149,8 @@ export function ToggleClient(name, addr, key, tls, runningState) {
 // Private type creation functions
 const $$createType0 = $models.UpdateInfo.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $Create.Map($Create.Any, $Create.Any);
-const $$createType3 = $models.ConnectionLog.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $models.GuiSettings.createFrom;
-const $$createType6 = $models.ShortClient.createFrom;
-const $$createType7 = $Create.Array($$createType6);
+const $$createType2 = $models.ConnectionLog.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = $models.GuiSettings.createFrom;
+const $$createType5 = $models.ShortClient.createFrom;
+const $$createType6 = $Create.Array($$createType5);

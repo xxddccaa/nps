@@ -18,9 +18,3 @@ export const validateManualShortcut = (form, clients) => {
   }
   return ''
 }
-
-export const shouldRestoreClientStates = (hasRestored, rememberClientState) =>
-  !hasRestored && rememberClientState
-
-export const shouldRestoreClient = (client, states) =>
-  states[getClientId(client.addr, client.key)] === 'connected' && client.status !== 'connected'

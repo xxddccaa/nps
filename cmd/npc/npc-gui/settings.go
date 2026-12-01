@@ -8,6 +8,9 @@ import (
 const (
 	defaultStartupEnabled      = true
 	defaultRememberClientState = true
+
+	clientIntentRunning = "running"
+	clientIntentStopped = "stopped"
 )
 
 // Replaceable so tests never touch the real registry, LaunchAgents or autostart directory.
@@ -97,4 +100,44 @@ func applyStartupChoice(enable bool) error {
 	}
 	slog.Info("已禁用开机启动")
 	return nil
+}
+
+// recordClientIntent stores what the user asked for. The observed status is useless for restoring: a
+// client that was still connecting, or momentarily down, when the program exited was still wanted.
+func recordClientIntent(id string, running bool) {
+	value := clientIntentStopped
+	if running {
+		value = clientIntentRunning
+	}
+	if err := updatePersistentStore(func(store *PersistentStore) error {
+		if store.ClientStates == nil {
+			store.ClientStates = make(map[string]string)
+		}
+		store.ClientStates[id] = value
+		return nil
+	}); err != nil {
+		slog.Error("保存客户端状态失败", "err", err)
+	}
+}
+
+// wantsRunning also accepts the observed statuses older versions stored ("connected", "connecting").
+func wantsRunning(state string) bool {
+	return state != "" && state != clientIntentStopped
+}
+
+func restoreClients() {
+	store, err := loadPersistentStore()
+	if err != nil {
+		slog.Error("读取客户端状态失败，跳过恢复", "err", err)
+		return
+	}
+	if !effectiveSettings(store).RememberClientState {
+		return
+	}
+	for _, shortcut := range store.Shortcuts {
+		id := shortcut.Addr + "|" + shortcut.Key
+		if wantsRunning(store.ClientStates[id]) && startClientRun(id, shortcut.Addr, shortcut.Key, shortcut.TLS) {
+			slog.Info("已恢复上次运行的客户端", "name", shortcut.Name, "addr", shortcut.Addr)
+		}
+	}
 }

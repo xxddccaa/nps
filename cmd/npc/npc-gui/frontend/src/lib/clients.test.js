@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   getClientId,
   parseShortcutCommand,
-  shouldRestoreClient,
-  shouldRestoreClientStates,
   validateManualShortcut
 } from './clients.js'
 
@@ -47,27 +45,5 @@ describe('manual shortcut validation', () => {
 
   it('does not require a display name', () => {
     expect(validateManualShortcut({ ...client, name: '' }, [])).toBe('')
-  })
-})
-
-describe('client state restoration', () => {
-  it.each([
-    [false, false, false],
-    [false, true, true],
-    [true, false, false],
-    [true, true, false]
-  ])('restores once only when remembering is enabled', (hasRestored, remember, expected) => {
-    expect(shouldRestoreClientStates(hasRestored, remember)).toBe(expected)
-  })
-
-  it.each([
-    ['stopped', 'connected', true],
-    ['connecting', 'connected', true],
-    ['connected', 'connected', false],
-    ['stopped', 'connecting', false],
-    ['stopped', undefined, false]
-  ])('retains restoration decisions for %s and %s', (status, savedStatus, expected) => {
-    const client = { addr: 'server', key: 'secret', status }
-    expect(shouldRestoreClient(client, { 'server|secret': savedStatus })).toBe(expected)
   })
 })

@@ -377,7 +377,7 @@
 import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 // 直接导入 Wails 生成的 API 绑定
 import { App as AppAPI } from '../bindings/npc-gui/index.js'
-import { getClientId, parseShortcutCommand, shouldRestoreClient, shouldRestoreClientStates, validateManualShortcut } from './lib/clients.js'
+import { getClientId, parseShortcutCommand, validateManualShortcut } from './lib/clients.js'
 import { mergeLogs } from './lib/logs.js'
 import { createVisibilityPoller } from './lib/polling.js'
 import { normalizeSettings } from './lib/settings.js'
@@ -397,7 +397,6 @@ export default {
     const toggleStates = ref({}) // 记录正在切换的客户端，防止快速重复切换
     const logCache = ref({}) // 缓存每个客户端的日志，格式: { clientId: lastSeenLogHash }
     let isLoadingLogs = false // 防止并发加载日志
-    let hasRestoredClientStates = false // 标记是否已恢复过客户端状态（只在首次加载时恢复一次）
 
     // Settings
     const startupEnabled = ref(true)
@@ -432,7 +431,6 @@ export default {
     })
 
     const SETTINGS_KEY = 'npc_settings'
-    const CLIENT_STATES_KEY = 'npc_client_states'
 
     // 检测系统主题
     const detectSystemTheme = () => {
@@ -572,20 +570,6 @@ export default {
           localStorage.setItem(SETTINGS_KEY, JSON.stringify(s))
         }
 
-        // 保存 client 状态（如果开启）
-        if (rememberClientState.value) {
-          const map = {}
-          clients.value.forEach(c => {
-            const id = getClientId(c.addr, c.key)
-            map[id] = c.status || 'stopped'
-          })
-          if (typeof SaveClientStates === 'function') {
-            await SaveClientStates(map)
-          } else {
-            localStorage.setItem(CLIENT_STATES_KEY, JSON.stringify(map))
-          }
-        }
-
         showMessage('设置已保存', 'success')
       } catch (e) {
         console.error('保存设置失败', e)
@@ -635,8 +619,6 @@ export default {
     // 同时尝试绑定新的设置 & clientStates API
     let GetGuiSettings = AppAPI.GetGuiSettings
     let SaveGuiSettings = AppAPI.SaveGuiSettings
-    let GetClientStates = AppAPI.GetClientStates
-    let SaveClientStates = AppAPI.SaveClientStates
     let SelectDirectory = AppAPI.SelectDirectory
     let GetDefaultLogDir = AppAPI.GetDefaultLogDir
     let GetAppVersion = AppAPI.GetAppVersion
@@ -681,8 +663,6 @@ export default {
 
       GetGuiSettings = async () => ({ startupEnabled: true, rememberClientState: true, logDir: '' })
       SaveGuiSettings = async (s) => { console.log('mock SaveGuiSettings', s); return }
-      GetClientStates = async () => { return {} }
-      SaveClientStates = async (m) => { console.log('mock SaveClientStates', m); return }
       SelectDirectory = async () => { console.log('mock SelectDirectory'); return '/mock/selected/path' }
       GetDefaultLogDir = async () => { console.log('mock GetDefaultLogDir'); return 'C:\\Users\\User\\AppData\\Roaming\\npc\\logs' }
       GetAppVersion = async () => { console.log('mock GetAppVersion'); return 'dev' }
@@ -710,49 +690,6 @@ export default {
         }
         const result = await GetShortcuts()
         clients.value = result || []
-
-        // 只在首次加载时恢复客户端状态，避免后续刷新时重复恢复
-        if (shouldRestoreClientStates(hasRestoredClientStates, rememberClientState.value)) {
-          hasRestoredClientStates = true
-          console.log('首次加载，尝试恢复客户端状态...')
-
-          try {
-            let map = null
-            if (typeof GetClientStates === 'function') {
-              try {
-                map = await GetClientStates()
-              } catch (e) {
-                console.warn('GetClientStates failed, fallback to localStorage', e)
-              }
-            }
-            if (!map) {
-              const raw = localStorage.getItem(CLIENT_STATES_KEY)
-              if (raw) {
-                map = JSON.parse(raw)
-              }
-            }
-
-            if (map) {
-              for (const c of clients.value) {
-                const id = getClientId(c.addr, c.key)
-                if (shouldRestoreClient(c, map)) {
-                  console.log('恢复客户端连接:', c.name)
-                  try {
-                    await ToggleClient(c.name, c.addr, c.key, c.tls, true)
-                    await new Promise(r => setTimeout(r, 300))
-                  } catch (e) {
-                    console.warn('恢复客户端状态失败', id, e)
-                  }
-                }
-              }
-              // 刷新一次客户端列表以获取最新状态
-              const refreshed = await GetShortcuts()
-              clients.value = refreshed || clients.value
-            }
-          } catch (e) {
-            console.warn('恢复客户端状态过程发生错误', e)
-          }
-        }
       } catch (error) {
         console.error('加载客户端失败:', error)
         const errMsg = extractErrorMessage(error)
@@ -922,29 +859,6 @@ export default {
         // 稍后重新加载状态，让后端返回最新的状态
         await new Promise(resolve => setTimeout(resolve, 500))
         await loadClients()
-
-        // 如果启用了记住客户端状态，保存当前状态到本地和后端
-        try {
-          if (rememberClientState.value) {
-            const map = {}
-            clients.value.forEach(c => {
-              const id = getClientId(c.addr, c.key)
-              map[id] = c.status || 'stopped'
-            })
-            // 保存到后端
-            if (typeof SaveClientStates === 'function') {
-              try {
-                await SaveClientStates(map)
-              } catch (err) {
-                console.warn('保存客户端状态到后端失败，fallback to localStorage', err)
-              }
-            }
-            // 同时保存到 localStorage 作为备份
-            localStorage.setItem(CLIENT_STATES_KEY, JSON.stringify(map))
-          }
-        } catch (e) {
-          console.warn('保存客户端状态失败', e)
-        }
 
         showMessage(newState ? '已启动' : '已停止', 'success')
       } catch (error) {

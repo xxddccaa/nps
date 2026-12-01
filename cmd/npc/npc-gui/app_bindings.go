@@ -52,6 +52,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 
 	// Synchronous so the settings page never reads the autostart state before it was reconciled.
 	syncStartupState()
+	go restoreClients()
 
 	a.startTray()
 	return nil
@@ -138,25 +139,6 @@ func (a *App) SaveGuiSettings(s GuiSettings) error {
 		return err
 	}
 	return startupErr
-}
-
-func (a *App) GetClientStates() (map[string]string, error) {
-	store, err := loadPersistentStore()
-	if err != nil {
-		return map[string]string{}, nil
-	}
-	if store.ClientStates == nil {
-		return map[string]string{}, nil
-	}
-	return store.ClientStates, nil
-}
-
-func (a *App) SaveClientStates(m map[string]string) error {
-	_ = updatePersistentStore(func(store *PersistentStore) error {
-		store.ClientStates = m
-		return nil
-	})
-	return nil
 }
 
 // GetDefaultLogDir 获取默认日志目录路径
@@ -278,6 +260,7 @@ func (a *App) RemoveShortcut(name, addr, key string) error {
 		for i, it := range store.Shortcuts {
 			if it.Name == name && it.Addr == addr && it.Key == key {
 				store.Shortcuts = append(store.Shortcuts[:i], store.Shortcuts[i+1:]...)
+				delete(store.ClientStates, addr+"|"+key)
 				break
 			}
 		}
@@ -288,6 +271,7 @@ func (a *App) RemoveShortcut(name, addr, key string) error {
 func (a *App) ToggleClient(name, addr, key string, tls bool, runningState bool) error {
 	id := addr + "|" + key
 	slog.Info("ToggleClient called", "name", name, "addr", addr, "tls", tls, "runningState", runningState)
+	recordClientIntent(id, runningState)
 	if runningState {
 		if startClientRun(id, addr, key, tls) {
 			slog.Info("Starting NPC client", "id", id)

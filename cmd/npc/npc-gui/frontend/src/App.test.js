@@ -10,7 +10,6 @@ vi.mock('../bindings/npc-gui/index.js', () => ({
     GetGuiSettings: vi.fn().mockResolvedValue({ startupEnabled: false, rememberClientState: false, logDir: '/test/logs', themeMode: 'light' }),
     GetDefaultLogDir: vi.fn().mockResolvedValue('/default/logs'),
     GetAppVersion: vi.fn().mockResolvedValue('test-version'),
-    GetClientStates: vi.fn().mockResolvedValue({}),
     SaveGuiSettings: vi.fn().mockResolvedValue(undefined),
     CheckForUpdate: vi.fn().mockResolvedValue({ updateAvailable: false }),
     AddShortcutFromBase64: vi.fn().mockResolvedValue(undefined),
@@ -49,7 +48,7 @@ describe('App helper integration', () => {
     document.documentElement.removeAttribute('data-theme')
   })
 
-  it('renders backend settings and client identities without restoring disabled state', async () => {
+  it('renders backend settings and client identities', async () => {
     wrapper = mount(App)
     await flushPromises()
     expect(wrapper.vm.startupEnabled).toBe(false)
@@ -58,6 +57,14 @@ describe('App helper integration', () => {
     expect(wrapper.vm.themeMode).toBe('light')
     expect(wrapper.vm.getClientId('server', 'secret')).toBe('server|secret')
     expect(wrapper.text()).toContain('test')
+    expect(AppAPI.ToggleClient).not.toHaveBeenCalled()
+  })
+
+  it('leaves restoring remembered clients to the backend', async () => {
+    AppAPI.GetGuiSettings.mockResolvedValueOnce({ startupEnabled: true, rememberClientState: true, logDir: '/test/logs', themeMode: 'auto' })
+    wrapper = mount(App)
+    await flushPromises()
+    expect(wrapper.vm.rememberClientState).toBe(true)
     expect(AppAPI.ToggleClient).not.toHaveBeenCalled()
   })
 
