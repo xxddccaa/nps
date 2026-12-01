@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"strconv"
 	"strings"
 )
 
@@ -158,7 +157,7 @@ func UpdateNpsNew() {
 		return
 	}
 	fmt.Println("最新版本为：", latest)
-	if compareVersion(version.VERSION, latest) >= 0 {
+	if version.Compare(version.VERSION, latest) >= 0 {
 		fmt.Println("当前已是最新版本，无需更新")
 		return
 	}
@@ -199,18 +198,6 @@ func fetchLatestVersion() (string, error) {
 	return rl.TagName, nil
 }
 
-func compareVersion(a, b string) int {
-	ai, _ := strconv.Atoi(strings.ReplaceAll(strings.TrimPrefix(a, "v"), ".", ""))
-	bi, _ := strconv.Atoi(strings.ReplaceAll(strings.TrimPrefix(b, "v"), ".", ""))
-	if ai < bi {
-		return -1
-	}
-	if ai > bi {
-		return 1
-	}
-	return 0
-}
-
 func UpdateNpc() {
 	destPath, err := downloadLatest("client")
 	if err != nil {
@@ -232,7 +219,7 @@ func UpdateNpcNew() {
 		return
 	}
 	fmt.Println("最新版本为：", latest)
-	if compareVersion(version.VERSION, latest) >= 0 {
+	if version.Compare(version.VERSION, latest) >= 0 {
 		fmt.Println("当前已是最新版本，无需更新")
 		return
 	}
