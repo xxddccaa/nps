@@ -35,16 +35,23 @@ func securityBinaryPaths(t *testing.T) (nps, npc string) {
 	securityBinaries.once.Do(func() {
 		nps, _ := filepath.Abs("../test-results/bin/nps")
 		npc, _ := filepath.Abs("../test-results/bin/npc")
+		explicit := false
 		if v := os.Getenv("NPS_TEST_BINARY"); v != "" {
-			nps = v
+			nps, explicit = v, true
 		}
 		if v := os.Getenv("NPC_TEST_BINARY"); v != "" {
-			npc = v
+			npc, explicit = v, true
 		}
 		_, npsErr := os.Stat(nps)
 		_, npcErr := os.Stat(npc)
 		if npsErr == nil && npcErr == nil {
 			securityBinaries.nps, securityBinaries.npc = nps, npc
+			return
+		}
+		if explicit {
+			// Silently testing a different binary than the one requested would
+			// make a regression check pass for the wrong reason.
+			securityBinaries.err = fmt.Errorf("NPS_TEST_BINARY/NPC_TEST_BINARY not usable: nps=%v npc=%v", npsErr, npcErr)
 			return
 		}
 		securityBinaries.nps, securityBinaries.npc, securityBinaries.err = buildSecurityBinaries()
