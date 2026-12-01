@@ -52,8 +52,8 @@ func main() {
 		Title:            "NPS 客户端",
 		Width:            1000,
 		Height:           600,
-		MinWidth:         1000,
-		MinHeight:        600,
+		MinWidth:         760,
+		MinHeight:        520,
 		BackgroundColour: application.NewRGB(27, 38, 54),
 	})
 
