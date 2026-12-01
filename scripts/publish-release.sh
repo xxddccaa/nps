@@ -1,45 +1,77 @@
 #!/usr/bin/env bash
+# Publishes the assembled dist/ as a GitHub release.
+#
+#   publish-release.sh <tag>
+#
+# Safe to re-run after any failure: nothing becomes public until every asset is uploaded and every
+# remote digest matches, and a release that is already public is never modified.
+#
+# Order matters:
+#   1. verify the source and the local artifacts          (nothing remote has been touched yet)
+#   2. push the tag                                       (create --verify-tag needs it on the remote)
+#   3. create the release as a draft, upload with --clobber so a re-run replaces partial uploads
+#   4. compare every remote asset with the local file
+#   5. publish; this is the only step that makes the release visible
 set -euo pipefail
-cd "$(dirname "$0")/.."
-repo=xxddccaa/nps
-version=$(sed -n 's/^const VERSION = "\([^"]*\)"/\1/p' lib/version/version.go)
-tag="v$version"
-commit=$(git rev-parse HEAD)
-if [[ -n $(git status --porcelain) ]]; then printf 'Commit all source changes before publishing.\n' >&2; exit 1; fi
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+repo=${GITHUB_REPOSITORY:-xxddccaa/nps}
+tag=${1:?usage: publish-release.sh <tag>}
+
+fail() {
+  printf 'publish-release: %s\n' "$*" >&2
+  exit 1
+}
+
+bash scripts/check-release-source.sh "$tag"
 bash scripts/verify-assets.sh
-if git rev-parse "$tag" >/dev/null 2>&1; then
-  test "$(git rev-parse "$tag^{commit}")" = "$commit"
-else
-  git tag -a "$tag" -m "NPS/NPC $tag: fix receive queue close race"
-fi
-git push origin "$tag"
+
+# 34 CLI archives + 2 GUI zips + BUILDINFO.txt + SHA256SUMS. The GUI updater downloads the zip and
+# checks it against SHA256SUMS, so both names are part of the release contract.
+expected_assets=38
+
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-  test "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = true
-else
+  [[ $(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft) == true ]] ||
+    fail "release $tag is already published; refusing to modify it. Publish a new version instead"
+fi
+
+if ! git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+  git tag -a "$tag" -m "NPS/NPC $tag"
+fi
+git push origin "refs/tags/$tag"
+
+if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   gh release create "$tag" --repo "$repo" --verify-tag --draft --title "NPS/NPC $tag" --notes-file RELEASE_NOTES.md
 fi
+
 gh release upload "$tag" --repo "$repo" dist/*_client.tar.gz dist/*_server.tar.gz dist/npc-gui-*.zip dist/BUILDINFO.txt dist/SHA256SUMS --clobber
+
 verify_dir=$(mktemp -d)
 trap 'rm -rf "$verify_dir"' EXIT
 # The tag endpoint does not expose draft releases; use the resolved API URL.
 release_api_url=$(gh release view "$tag" --repo "$repo" --json apiUrl --jq .apiUrl)
 gh api "$release_api_url" --jq '.assets[] | [.name, (.digest // "")] | @tsv' > "$verify_dir/remote.tsv"
-# 34 CLI archives + 2 GUI zips + BUILDINFO.txt + SHA256SUMS; the GUI updater needs the zip and SHA256SUMS in the release.
-test "$(wc -l < "$verify_dir/remote.tsv")" -eq 38
-for expected_name in npc-gui-windows-amd64.zip npc-gui-windows-arm64.zip SHA256SUMS; do
-  cut -f1 "$verify_dir/remote.tsv" | grep -qx "$expected_name"
+
+[[ $(wc -l < "$verify_dir/remote.tsv" | tr -d ' ') -eq $expected_assets ]] ||
+  fail "the release has $(wc -l < "$verify_dir/remote.tsv" | tr -d ' ') assets, expected $expected_assets"
+for required in npc-gui-windows-amd64.zip npc-gui-windows-arm64.zip SHA256SUMS; do
+  cut -f1 "$verify_dir/remote.tsv" | grep -qx "$required" || fail "the release has no $required"
 done
+
 while IFS=$'\t' read -r name digest; do
-  test -f "dist/$name"
+  [[ -f dist/$name ]] || fail "the release has $name, which is not in dist/"
   expected=$(sha256sum "dist/$name")
   expected=${expected%% *}
   if [[ $digest == sha256:* ]]; then
-    test "$digest" = "sha256:$expected"
+    [[ $digest == "sha256:$expected" ]] || fail "digest of $name on GitHub differs from the local file"
   else
+    # Older API responses carry no digest, so compare the downloaded bytes instead.
     gh release download "$tag" --repo "$repo" --pattern "$name" --dir "$verify_dir"
     actual=$(sha256sum "$verify_dir/$name")
-    test "${actual%% *}" = "$expected"
+    [[ ${actual%% *} == "$expected" ]] || fail "content of $name on GitHub differs from the local file"
   fi
 done < "$verify_dir/remote.tsv"
+
 gh release edit "$tag" --repo "$repo" --draft=false --latest
 gh release view "$tag" --repo "$repo" --json url,tagName,isDraft,assets --jq '{url,tagName,isDraft,assets: (.assets|length)}'

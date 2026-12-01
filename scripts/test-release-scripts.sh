@@ -350,6 +350,161 @@ test_check_source_accepts_a_tag_already_on_this_commit() {
   assert_ok
 }
 
+# --- publish-release.sh --------------------------------------------------------
+
+# make_release_dist <repo>: a complete, internally consistent dist/ (38 files) for the repo's HEAD.
+make_release_dist() {
+  local repo=$1 artifacts commit target n=0
+  local cli_a=() cli_b=() gui=()
+  artifacts="$PWD/artifacts-for-$repo"
+  rm -rf "$artifacts"
+  commit=$(head_commit "$repo")
+  while IFS= read -r target; do
+    if [[ $target == gui_* ]]; then
+      gui+=("$target")
+    elif (( n++ < 5 )); then
+      cli_a+=("$target")
+    else
+      cli_b+=("$target")
+    fi
+  done < <(bash "$repo/build.assets.sh" --list)
+  make_group "$artifacts" a "$commit" "${cli_a[@]}"
+  make_group "$artifacts" b "$commit" "${cli_b[@]}"
+  make_group "$artifacts" g "$commit" "${gui[@]}"
+  rm -rf "$repo/dist"
+  bash "$repo/scripts/assemble-release.sh" "$artifacts" "$repo/dist" >/dev/null
+}
+
+# publish <repo> [args]: run the repo's publish-release.sh with the fake gh and git first on PATH.
+publish() {
+  local repo=$1
+  shift
+  REAL_GIT=$(command -v git) FAKE_GH_STATE="$PWD/ghstate" PATH="$PWD/fakebin:$PATH" \
+    bash "$repo/scripts/publish-release.sh" "$@"
+}
+
+prepare_publish() {
+  make_repo repo
+  mkdir -p fakebin ghstate
+  # The real verify-assets.sh needs real binaries; see scripts/testdata/fake-verify-assets.sh.
+  cp "$root/scripts/testdata/fake-verify-assets.sh" repo/scripts/verify-assets.sh
+  git -C repo add -A && git -C repo -c user.name=t -c user.email=t@example.test commit -q -m "test verify stub"
+  make_origin_main repo
+  make_release_dist repo
+  cp "$root/scripts/testdata/fake-gh.sh" fakebin/gh
+  cp "$root/scripts/testdata/fake-git.sh" fakebin/git
+  chmod +x fakebin/gh fakebin/git
+}
+
+assets_in_release() { find ghstate/assets -type f 2>/dev/null | wc -l | tr -d ' '; }
+calls() { cat ghstate/calls.log 2>/dev/null || true; }
+
+test_publish_creates_a_draft_uploads_everything_then_publishes() {
+  prepare_publish
+  run publish repo "v$version"
+  assert_ok
+  [[ $(assets_in_release) -eq 38 ]] || die "expected 38 assets in the release, got $(assets_in_release)"
+  [[ -f ghstate/published ]] || die "release was never published"
+  grep -q -- "--draft" ghstate/create.args || die "release must be created as a draft first"
+  grep -q -- "--verify-tag" ghstate/create.args || die "release must be tied to the pushed tag"
+  # `release edit --draft=false` is the only call that makes the release visible; everything that
+  # uploads or compares must come before it. A read-only `release view` may follow to print the result.
+  edit_line=$(calls | grep -n 'release edit' | head -n 1 | cut -d: -f1)
+  [[ -n $edit_line ]] || die "the release was never published"
+  last_upload=$(calls | grep -n 'release upload\|^api ' | tail -n 1 | cut -d: -f1)
+  [[ $last_upload -lt $edit_line ]] || die "published before the last upload or digest comparison"
+  after=$(calls | tail -n +"$((edit_line + 1))" | grep -vc 'release view' || true)
+  [[ $after -eq 0 ]] || die "unexpected calls after publishing: $(calls | tail -n +"$((edit_line + 1))")"
+}
+
+test_publish_pushes_the_tag_before_creating_the_draft() {
+  prepare_publish
+  run publish repo "v$version"
+  assert_ok
+  push_line=$(calls | grep -n '^push' | head -n 1 | cut -d: -f1)
+  create_line=$(calls | grep -n 'release create' | head -n 1 | cut -d: -f1)
+  [[ -n $push_line && -n $create_line ]] || die "expected both a push and a create: $(calls)"
+  [[ $push_line -lt $create_line ]] || die "release create --verify-tag needs the tag on the remote"
+}
+
+test_publish_rejects_an_incomplete_dist_before_touching_github() {
+  prepare_publish
+  rm repo/dist/npc-gui-windows-arm64.zip
+  run publish repo "v$version"
+  assert_fails
+  [[ -z $(calls) ]] || die "GitHub was contacted before the artifacts were verified: $(calls)"
+}
+
+test_publish_refuses_a_wrong_tag_before_touching_github() {
+  prepare_publish
+  run publish repo "v1.2.3"
+  assert_fails
+  [[ -z $(calls) ]] || die "GitHub was contacted for a tag that does not match the code"
+}
+
+test_publish_leaves_the_draft_unpublished_when_an_upload_fails() {
+  prepare_publish
+  FAKE_GH_UPLOAD_FAILS_ON=darwin_arm64_server.tar.gz run publish repo "v$version"
+  assert_fails
+  [[ ! -f ghstate/published ]] || die "a release with a failed upload was published"
+}
+
+test_publish_leaves_the_draft_unpublished_when_a_remote_digest_differs() {
+  prepare_publish
+  FAKE_GH_CORRUPT=linux_amd64_client.tar.gz run publish repo "v$version"
+  assert_fails
+  [[ ! -f ghstate/published ]] || die "a release whose remote digest differs was published"
+}
+
+test_publish_checks_content_when_github_reports_no_digest() {
+  prepare_publish
+  FAKE_GH_DIGEST_PREFIX="" FAKE_GH_CORRUPT=SHA256SUMS run publish repo "v$version"
+  assert_fails
+  [[ ! -f ghstate/published ]] || die "published without being able to verify the content"
+}
+
+test_publish_can_be_rerun_after_a_failed_upload() {
+  prepare_publish
+  FAKE_GH_UPLOAD_FAILS_ON=darwin_arm64_server.tar.gz run publish repo "v$version"
+  assert_fails
+  run publish repo "v$version"
+  assert_ok
+  [[ $(assets_in_release) -eq 38 ]] || die "rerun left $(assets_in_release) assets"
+  [[ -f ghstate/published ]] || die "rerun did not publish"
+}
+
+test_publish_refuses_to_touch_an_already_published_release() {
+  prepare_publish
+  run publish repo "v$version"
+  assert_ok
+  before=$(sha256sum ghstate/assets/SHA256SUMS)
+  : > ghstate/calls.log
+  run publish repo "v$version"
+  assert_fails
+  assert_contains "already published"
+  [[ $(sha256sum ghstate/assets/SHA256SUMS) == "$before" ]] || die "a published release was modified"
+  if calls | grep -q 'release upload'; then die "upload was attempted on a published release"; fi
+}
+
+test_publish_refuses_a_release_holding_a_stray_asset() {
+  # A draft kept from an earlier attempt, or edited by hand, may hold files this build never made.
+  prepare_publish
+  mkdir -p ghstate/assets
+  touch ghstate/exists
+  printf leftover > ghstate/assets/leftover-from-another-build.zip
+  run publish repo "v$version"
+  assert_fails
+  assert_contains "39 assets"
+  [[ ! -f ghstate/published ]] || die "a release with a stray asset was published"
+}
+
+test_publish_does_not_hide_a_failed_tag_push() {
+  prepare_publish
+  FAKE_PUSH_FAILS=1 run publish repo "v$version"
+  assert_fails
+  if calls | grep -q 'release create'; then die "a release was created although the tag push failed"; fi
+}
+
 # --- runner ------------------------------------------------------------------
 
 tests=$(declare -F | awk '{print $3}' | grep '^test_' || true)
