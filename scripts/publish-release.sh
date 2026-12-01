@@ -37,7 +37,11 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
 fi
 
 if ! git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
-  git tag -a "$tag" -m "NPS/NPC $tag"
+  # An annotated tag records a tagger. Setting it here, per command, keeps the script working on a
+  # runner or a machine with no git identity without touching anyone's configuration.
+  git -c user.name="${GIT_TAGGER_NAME:-github-actions[bot]}" \
+    -c user.email="${GIT_TAGGER_EMAIL:-41898282+github-actions[bot]@users.noreply.github.com}" \
+    tag -a "$tag" -m "NPS/NPC $tag"
 fi
 git push origin "refs/tags/$tag"
 

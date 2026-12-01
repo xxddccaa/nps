@@ -379,13 +379,17 @@ make_release_dist() {
 publish() {
   local repo=$1
   shift
+  # No global identity and no auto-detection: a CI runner has neither, and a developer machine
+  # that does would hide a script that silently depends on one.
   REAL_GIT=$(command -v git) FAKE_GH_STATE="$PWD/ghstate" PATH="$PWD/fakebin:$PATH" \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$PWD/home" \
     bash "$repo/scripts/publish-release.sh" "$@"
 }
 
 prepare_publish() {
   make_repo repo
-  mkdir -p fakebin ghstate
+  mkdir -p fakebin ghstate home
+  git -C repo config user.useConfigOnly true
   # The real verify-assets.sh needs real binaries; see scripts/testdata/fake-verify-assets.sh.
   cp "$root/scripts/testdata/fake-verify-assets.sh" repo/scripts/verify-assets.sh
   git -C repo add -A && git -C repo -c user.name=t -c user.email=t@example.test commit -q -m "test verify stub"
@@ -446,6 +450,8 @@ test_publish_leaves_the_draft_unpublished_when_an_upload_fails() {
   prepare_publish
   FAKE_GH_UPLOAD_FAILS_ON=darwin_arm64_server.tar.gz run publish repo "v$version"
   assert_fails
+  # Without this an early crash (no git identity, missing tool) would satisfy the test by accident.
+  calls | grep -q 'release upload' || die "the upload step was never reached: $output"
   [[ ! -f ghstate/published ]] || die "a release with a failed upload was published"
 }
 
@@ -453,6 +459,8 @@ test_publish_leaves_the_draft_unpublished_when_a_remote_digest_differs() {
   prepare_publish
   FAKE_GH_CORRUPT=linux_amd64_client.tar.gz run publish repo "v$version"
   assert_fails
+  assert_contains "linux_amd64_client.tar.gz"
+  assert_contains "differs"
   [[ ! -f ghstate/published ]] || die "a release whose remote digest differs was published"
 }
 
@@ -460,6 +468,7 @@ test_publish_checks_content_when_github_reports_no_digest() {
   prepare_publish
   FAKE_GH_DIGEST_PREFIX="" FAKE_GH_CORRUPT=SHA256SUMS run publish repo "v$version"
   assert_fails
+  assert_contains "content of SHA256SUMS"
   [[ ! -f ghstate/published ]] || die "published without being able to verify the content"
 }
 
@@ -502,6 +511,7 @@ test_publish_does_not_hide_a_failed_tag_push() {
   prepare_publish
   FAKE_PUSH_FAILS=1 run publish repo "v$version"
   assert_fails
+  calls | grep -q '^push' || die "the tag push was never attempted: $output"
   if calls | grep -q 'release create'; then die "a release was created although the tag push failed"; fi
 }
 
