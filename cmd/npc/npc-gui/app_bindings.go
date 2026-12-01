@@ -49,7 +49,7 @@ var (
 
 	// 改为用 context 管理内置客户端，而不是外部进程
 	running           = make(map[string]context.CancelFunc)
-	clients           = make(map[string]*client.TRPClient)
+	clients           = make(map[string]rpcClient)
 	clientErrors      = make(map[string]string) // 存储客户端连接错误信息
 	clientConnected   = make(map[string]bool)   // 存储客户端连接状态 (true=connected)
 	clientAttempted   = make(map[string]bool)   // 存储客户端是否尝试过连接
@@ -58,6 +58,22 @@ var (
 	disconnectTimeout = 60
 	connType          = "tcp"
 )
+
+// rpcClient is the part of client.TRPClient the GUI drives; tests substitute a fake.
+type rpcClient interface {
+	Start()
+	Close()
+	IsConnected() bool
+}
+
+var newRPCClient = func(server, vkey string, tlsEnable bool, logger client.Logger) rpcClient {
+	instance := client.NewRPClient(server, vkey, connType, "", nil, disconnectTimeout)
+	instance.SetTlsEnable(tlsEnable)
+	instance.SetLogger(logger)
+	return instance
+}
+
+var reconnectDelay = 5 * time.Second
 
 func NewApp(app *application.App, window *application.WebviewWindow) *App {
 	return &App{app: app, window: window}
@@ -609,11 +625,7 @@ func startNpcClientWithContext(ctx context.Context, id, server, vkey string, tls
 		clientConnected[id] = false
 		statusMu.Unlock()
 
-		rpcClient := client.NewRPClient(server, vkey, connType, "", nil, disconnectTimeout)
-		rpcClient.SetTlsEnable(tlsEnable)
-
-		// 设置客户端的独立 logger
-		rpcClient.SetLogger(clientLogger)
+		rpcClient := newRPCClient(server, vkey, tlsEnable, clientLogger)
 
 		// 将客户端保存到全局 map
 		runningMu.Lock()
@@ -650,14 +662,14 @@ func startNpcClientWithContext(ctx context.Context, id, server, vkey string, tls
 			}
 			runningMu.Unlock()
 			return
-		case <-time.After(5 * time.Second):
+		case <-time.After(reconnectDelay):
 			// 继续重新连接
 		}
 	}
 }
 
 // monitorFirstConnection 监听连接的结果，持续检查连接状态
-func monitorFirstConnection(ctx context.Context, id string, rpcClient *client.TRPClient) {
+func monitorFirstConnection(ctx context.Context, id string, rpcClient rpcClient) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
