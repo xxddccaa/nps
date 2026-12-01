@@ -1,0 +1,104 @@
+name: Release build
+
+# Builds every release target as independent jobs and uploads each group as an artifact. It is only
+# called from release.yml and never publishes.
+#
+# Failure handling: every group is its own job and fail-fast is off, so one broken platform leaves
+# the other groups' artifacts intact. "Re-run failed jobs" then rebuilds just the failed groups.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (v<VERSION>); empty for a rehearsal that is not tied to a tag
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Check source and plan build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      cli-matrix: ${{ steps.matrix.outputs.cli }}
+      gui-matrix: ${{ steps.matrix.outputs.gui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # check-release-source.sh needs origin/main to prove the commit is on it.
+          fetch-depth: 0
+      - name: Check the source is releasable
+        env:
+          TAG: ${{ inputs.tag }}
+        run: bash scripts/check-release-source.sh "$TAG"
+      - name: Test the release scripts
+        run: bash scripts/test-release-scripts.sh
+      - name: Plan the build matrix
+        id: matrix
+        run: |
+          echo "cli=$(bash scripts/ci-matrix.sh cli)" >> "$GITHUB_OUTPUT"
+          echo "gui=$(bash scripts/ci-matrix.sh gui)" >> "$GITHUB_OUTPUT"
+
+  cli:
+    name: Build ${{ matrix.name }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.cli-matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      # build.assets.sh pins go1.24.9 through GOTOOLCHAIN; this only avoids a toolchain download.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.9'
+      - name: Build
+        env:
+          TARGETS: ${{ matrix.targets }}
+        # Word splitting is intended: TARGETS is a space-separated list produced by ci-matrix.sh.
+        run: bash build.assets.sh $TARGETS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          # A re-run of a job that failed after uploading must replace its own artifact.
+          overwrite: true
+
+  gui:
+    name: Build ${{ matrix.name }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.gui-matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      # The GUI module needs Go 1.25+ (wails v3); keep in sync with gui_toolchain in build.assets.sh.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.6'
+          cache-dependency-path: |
+            go.sum
+            cmd/npc/npc-gui/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build
+        env:
+          TARGETS: ${{ matrix.targets }}
+        # Word splitting is intended: TARGETS is a space-separated list produced by ci-matrix.sh.
+        run: bash build.assets.sh $TARGETS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

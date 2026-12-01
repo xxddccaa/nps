@@ -1,0 +1,106 @@
+name: Release
+
+# Manual only. Start it from the Actions tab or with:
+#   gh workflow run release.yml -f tag=v<VERSION>              # rehearsal: build, assemble, verify
+#   gh workflow run release.yml -f tag=v<VERSION> -f publish=true
+#
+# A rehearsal does everything except publish, so it is the way to find a broken platform before the
+# real run. If a job fails, use "Re-run failed jobs": finished jobs are not repeated, so a failed
+# platform is rebuilt alone and a failed publish retries without rebuilding anything.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag; must equal v<VERSION> from lib/version/version.go
+        type: string
+        required: true
+      publish:
+        description: Publish the release (leave off for a rehearsal)
+        type: boolean
+        default: false
+
+# Two runs for one tag would race on the same draft release.
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (race detector, integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.9'
+      - run: bash scripts/test-cli.sh
+
+  build:
+    name: Build
+    uses: ./.github/workflows/release-build.yml
+    with:
+      tag: ${{ inputs.tag }}
+
+  assemble:
+    name: Assemble and verify
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # verify-assets.sh reads binary metadata with `go version -m`.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.9'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          path: artifacts
+      - name: Assemble the release directory
+        run: bash scripts/assemble-release.sh artifacts dist
+      - name: Verify every archive
+        run: bash scripts/verify-assets.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  publish:
+    name: Publish
+    # Tests gate the release but not the build: they run in parallel and only stop the publish.
+    needs: [test, assemble]
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # Creates the tag and the release.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.9'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash scripts/publish-release.sh "$TAG"
