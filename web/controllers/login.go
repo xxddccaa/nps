@@ -4,7 +4,6 @@ import (
 	"github.com/astaxie/beego/cache"
 	"github.com/astaxie/beego/utils/captcha"
 	"html"
-	"math/rand"
 	"net"
 	"strings"
 	"sync"
@@ -21,12 +20,85 @@ type LoginController struct {
 	beego.Controller
 }
 
-var ipRecord sync.Map
 var cpt *captcha.Captcha
+
+const (
+	maxLoginFailures = 10
+	loginLockWindow  = time.Minute
+	maxLoginRecords  = 10000
+)
+
+var loginLimit = newLoginLimiter()
 
 type record struct {
 	hasLoginFailTimes int
+	pending           int
 	lastLoginTime     time.Time
+}
+
+// loginLimiter locks an address out for a minute after maxLoginFailures
+// failed logins. acquire reserves the attempt under the lock, so parallel
+// guesses cannot all pass the check before their failures are counted.
+type loginLimiter struct {
+	mu sync.Mutex
+	m  map[string]*record
+}
+
+func newLoginLimiter() *loginLimiter {
+	return &loginLimiter{m: make(map[string]*record)}
+}
+
+func (l *loginLimiter) acquire(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	r := l.m[ip]
+	if r != nil && r.pending == 0 && now.Sub(r.lastLoginTime) >= loginLockWindow {
+		delete(l.m, ip)
+		r = nil
+	}
+	if r != nil && r.hasLoginFailTimes+r.pending >= maxLoginFailures {
+		return false
+	}
+	if r == nil {
+		if len(l.m) >= maxLoginRecords {
+			l.pruneLocked(now)
+		}
+		r = &record{}
+		l.m[ip] = r
+	}
+	r.pending++
+	r.lastLoginTime = now
+	return true
+}
+
+func (l *loginLimiter) fail(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := l.m[ip]
+	if r == nil {
+		r = &record{}
+		l.m[ip] = r
+	}
+	if r.pending > 0 {
+		r.pending--
+	}
+	r.hasLoginFailTimes++
+	r.lastLoginTime = time.Now()
+}
+
+func (l *loginLimiter) success(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.m, ip)
+}
+
+func (l *loginLimiter) pruneLocked(now time.Time) {
+	for ip, r := range l.m {
+		if r.pending == 0 && now.Sub(r.lastLoginTime) >= loginLockWindow {
+			delete(l.m, ip)
+		}
+	}
 }
 
 // InitCaptcha registers the captcha image route and the create_captcha template
@@ -81,16 +153,11 @@ func (self *LoginController) Verify() {
 }
 
 func (self *LoginController) doLogin(username, password string, explicit bool) bool {
-	clearIprecord()
 	ip, _, _ := net.SplitHostPort(self.Ctx.Request.RemoteAddr)
-	if v, ok := ipRecord.Load(ip); ok {
-		vv := v.(*record)
-		if (time.Now().Unix() - vv.lastLoginTime.Unix()) >= 60 {
-			vv.hasLoginFailTimes = 0
-		}
-		if vv.hasLoginFailTimes >= 10 {
-			return false
-		}
+	// Only submitted logins count; the implicit no-auth check on the login
+	// page must not lock anyone out.
+	if explicit && !loginLimit.acquire(ip) {
+		return false
 	}
 	var auth bool
 	if password == beego.AppConfig.String("web_password") && username == beego.AppConfig.String("web_username") {
@@ -128,15 +195,13 @@ func (self *LoginController) doLogin(username, password string, explicit bool) b
 	}
 	if auth {
 		self.SetSession("auth", true)
-		ipRecord.Delete(ip)
+		if explicit {
+			loginLimit.success(ip)
+		}
 		return true
-
 	}
-	if v, load := ipRecord.LoadOrStore(ip, &record{hasLoginFailTimes: 1, lastLoginTime: time.Now()}); load && explicit {
-		vv := v.(*record)
-		vv.lastLoginTime = time.Now()
-		vv.hasLoginFailTimes += 1
-		ipRecord.Store(ip, vv)
+	if explicit {
+		loginLimit.fail(ip)
 	}
 	return false
 }
@@ -175,18 +240,4 @@ func (self *LoginController) Register() {
 func (self *LoginController) Out() {
 	self.SetSession("auth", false)
 	self.Redirect(beego.AppConfig.String("web_base_url")+"/login/index", 302)
-}
-
-func clearIprecord() {
-	rand.Seed(time.Now().UnixNano())
-	x := rand.Intn(100)
-	if x == 1 {
-		ipRecord.Range(func(key, value interface{}) bool {
-			v := value.(*record)
-			if time.Now().Unix()-v.lastLoginTime.Unix() >= 60 {
-				ipRecord.Delete(key)
-			}
-			return true
-		})
-	}
 }
