@@ -4,6 +4,7 @@ import (
 	"html"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -156,16 +157,33 @@ var mutatingActions = map[string]bool{
 	"global/save": true,
 }
 
-// sameSiteRequest guards cookie-authenticated writes against CSRF. The admin
-// UI posts through jQuery, which adds X-Requested-With; a cross-site form
-// cannot set custom headers, and a cross-site XHR carrying one fails the CORS
-// preflight. Unlike an Origin/Host comparison this survives reverse proxies.
 func (s *BaseController) sameSiteRequest() bool {
 	switch s.Ctx.Request.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return true
 	}
-	return s.Ctx.Input.Header("X-Requested-With") == "XMLHttpRequest"
+	if s.Ctx.Input.Header("X-Requested-With") != "XMLHttpRequest" {
+		return false
+	}
+	source := s.Ctx.Request.Header.Get("Origin")
+	if source == "" {
+		source = s.Ctx.Request.Header.Get("Referer")
+	}
+	origin, err := url.Parse(source)
+	if err != nil || origin.User != nil || origin.Host == "" || (origin.Scheme != "http" && origin.Scheme != "https") {
+		return false
+	}
+	expected := &url.URL{Scheme: s.Ctx.Input.Scheme(), Host: s.Ctx.Request.Host}
+	port := func(address *url.URL) string {
+		if value := address.Port(); value != "" {
+			return value
+		}
+		if address.Scheme == "https" {
+			return "443"
+		}
+		return "80"
+	}
+	return origin.Scheme == expected.Scheme && strings.EqualFold(origin.Hostname(), expected.Hostname()) && port(origin) == port(expected)
 }
 
 // isAdmin reports whether the session belongs to the administrator.

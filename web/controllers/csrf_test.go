@@ -53,3 +53,38 @@ func TestSignedApiCallsStillWork(t *testing.T) {
 		t.Fatalf("signed API call returned %s", r.Body)
 	}
 }
+
+func TestCrossSiteAjaxOriginIsRejected(t *testing.T) {
+	for _, testCase := range []struct {
+		name    string
+		headers map[string]string
+	}{
+		{"origin", map[string]string{"Origin": "https://attacker.example", "Referer": testServer.URL + "/"}},
+		{"null-origin", map[string]string{"Origin": "null", "Referer": testServer.URL + "/"}},
+		{"referer", map[string]string{"Referer": "https://attacker.example/form"}},
+		{"missing", map[string]string{}},
+		{"malformed", map[string]string{"Origin": "://"}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			client := newClient(t, "csrf-origin-"+testCase.name, "", "")
+			testCase.headers["X-Requested-With"] = "XMLHttpRequest"
+			result := do(t, loginAdmin(t), http.MethodPost, "/client/del", url.Values{"id": {strconv.Itoa(client.Id)}}, testCase.headers)
+			if result.Code != http.StatusForbidden {
+				t.Fatalf("cross-site AJAX accepted: %d %s", result.Code, result.Body)
+			}
+			if _, err := file.GetDb().GetClient(client.Id); err != nil {
+				t.Fatal("cross-site AJAX deleted the client")
+			}
+		})
+	}
+}
+
+func TestSameSiteRefererAllowsAjaxWithoutOrigin(t *testing.T) {
+	client := newClient(t, "csrf-referer", "", "")
+	result := do(t, loginAdmin(t), http.MethodPost, "/client/del", url.Values{"id": {strconv.Itoa(client.Id)}}, map[string]string{
+		"X-Requested-With": "XMLHttpRequest", "Referer": testServer.URL + "/client/list",
+	})
+	if result.Status(t) != 1 {
+		t.Fatalf("same-site Referer rejected: %d %s", result.Code, result.Body)
+	}
+}
