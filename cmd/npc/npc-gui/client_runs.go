@@ -2,17 +2,31 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"ehang.io/nps/client"
+	"ehang.io/nps/lib/common"
 )
+
+// Values of ShortClient.Status. The tray counts statusConnected only.
+const (
+	statusStopped       = "stopped"
+	statusConnecting    = "connecting"
+	statusConnected     = "connected"
+	statusAuthFailed    = "auth_failed"
+	statusNetworkFailed = "network_failed"
+)
+
+const authFailedText = "认证失败：密钥不正确，已停止重试。请检查密钥后重新开启"
 
 // rpcClient is the part of client.TRPClient the GUI drives; tests substitute a fake.
 type rpcClient interface {
 	Start()
 	Close()
 	IsConnected() bool
+	ConnectionStatus() (client.ConnectionState, error)
 }
 
 var (
@@ -25,6 +39,8 @@ var newRPCClient = func(server, vkey string, tlsEnable bool, logger client.Logge
 	instance := client.NewRPClient(server, vkey, connType, "", nil, disconnectTimeout)
 	instance.SetTlsEnable(tlsEnable)
 	instance.SetLogger(logger)
+	// A wrong key never starts working by retrying, and repeated rejections only fill the server log.
+	instance.SetStopOnAuthFailure(true)
 	return instance
 }
 
@@ -33,6 +49,7 @@ var newRPCClient = func(server, vkey string, tlsEnable bool, logger client.Logge
 // disturbed by the previous run still winding down.
 type clientRun struct {
 	id     string
+	vkey   string
 	cancel context.CancelFunc
 	done   chan struct{}
 
@@ -40,11 +57,10 @@ type clientRun struct {
 	newClient func(server, vkey string, tlsEnable bool, logger client.Logger) rpcClient
 	retryWait time.Duration
 
-	mu        sync.Mutex
-	rpc       rpcClient
-	attempted bool
-	connected bool
-	errText   string
+	mu          sync.Mutex
+	rpc         rpcClient
+	authFailed  bool
+	lastFailure string
 }
 
 var (
@@ -60,7 +76,7 @@ func startClientRun(id, server, vkey string, tlsEnable bool) bool {
 		return false
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &clientRun{id: id, cancel: cancel, done: make(chan struct{}), newClient: newRPCClient, retryWait: reconnectDelay}
+	run := &clientRun{id: id, vkey: vkey, cancel: cancel, done: make(chan struct{}), newClient: newRPCClient, retryWait: reconnectDelay}
 	runs[id] = run
 	go run.loop(ctx, server, vkey, tlsEnable)
 	return true
@@ -127,22 +143,23 @@ func (r *clientRun) loop(ctx context.Context, server, vkey string, tlsEnable boo
 		logger.Info("连接服务器")
 		instance := r.newClient(server, vkey, tlsEnable, logger)
 		r.beginAttempt(instance)
-
-		attemptCtx, endAttempt := context.WithCancel(ctx)
 		unhook := context.AfterFunc(ctx, instance.Close)
-		monitorDone := make(chan struct{})
-		go func() {
-			defer close(monitorDone)
-			r.monitor(attemptCtx, instance, logger)
-		}()
 
 		instance.Start()
 
-		endAttempt()
-		<-monitorDone
 		unhook()
+		// Close resets the library state to stopped, so the outcome has to be read first.
+		state, failure := instance.ConnectionStatus()
 		instance.Close()
-		r.endAttempt()
+		if ctx.Err() != nil {
+			return
+		}
+		if state == client.StateAuthFailed || errors.Is(failure, client.ErrAuthFailed) {
+			logger.Error("认证失败，已停止重试，请检查密钥是否正确")
+			r.finishAuthFailed()
+			return
+		}
+		r.endAttempt(failure)
 
 		timer := time.NewTimer(r.retryWait)
 		select {
@@ -156,66 +173,63 @@ func (r *clientRun) loop(ctx context.Context, server, vkey string, tlsEnable boo
 func (r *clientRun) beginAttempt(instance rpcClient) {
 	r.mu.Lock()
 	r.rpc = instance
-	r.connected = false
 	r.mu.Unlock()
 }
 
-func (r *clientRun) endAttempt() {
+func (r *clientRun) endAttempt(failure error) {
+	text := "连接已断开，正在重新连接"
+	if failure != nil {
+		text += ": " + common.RedactSecrets(failure.Error(), r.vkey)
+	}
 	r.mu.Lock()
 	r.rpc = nil
-	r.connected = false
+	r.lastFailure = text
 	r.mu.Unlock()
 }
 
-// monitor mirrors the connection state of one attempt into the run until that attempt ends.
-func (r *clientRun) monitor(ctx context.Context, instance rpcClient, logger *trpcLogger) {
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	initialTimeout := time.NewTimer(5 * time.Second)
-	defer initialTimeout.Stop()
-	connected := false
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-initialTimeout.C:
-			if !connected {
-				r.mu.Lock()
-				r.attempted = true
-				r.connected = false
-				r.errText = "连接服务器失败，正在重新连接..."
-				r.mu.Unlock()
-				logger.Error("连接服务器失败 (timeout)，将自动重连")
-			}
-		case <-ticker.C:
-			isNowConnected := instance.IsConnected()
-			if isNowConnected && !connected {
-				r.mu.Lock()
-				r.attempted = true
-				r.connected = true
-				r.errText = ""
-				r.mu.Unlock()
-				logger.Info("客户端连接成功")
-				connected = true
-			} else if !isNowConnected && connected {
-				r.mu.Lock()
-				r.connected = false
-				r.errText = "连接已断开，正在重新连接..."
-				r.mu.Unlock()
-				logger.Warn("客户端连接已断开")
-				connected = false
-			}
-		}
-	}
+// finishAuthFailed keeps the run registered so the failure stays visible until the user stops it.
+func (r *clientRun) finishAuthFailed() {
+	r.mu.Lock()
+	r.rpc = nil
+	r.authFailed = true
+	r.mu.Unlock()
 }
 
-// snapshot returns the status string and error text shown for this run.
+// snapshot derives the status shown for this run from the library state on demand. The failure text
+// is sticky until the next successful connection so the status does not flicker back to "connecting"
+// every time the library starts a new retry.
 func (r *clientRun) snapshot() (status, errText string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.connected {
-		return "connected", ""
+	instance, authFailed := r.rpc, r.authFailed
+	r.mu.Unlock()
+	if authFailed {
+		return statusAuthFailed, authFailedText
 	}
-	return "connecting", r.errText
+	if instance != nil {
+		if instance.IsConnected() {
+			r.mu.Lock()
+			r.lastFailure = ""
+			r.mu.Unlock()
+			return statusConnected, ""
+		}
+		state, failure := instance.ConnectionStatus()
+		switch {
+		case state == client.StateAuthFailed || errors.Is(failure, client.ErrAuthFailed):
+			return statusAuthFailed, authFailedText
+		case state == client.StateNetworkFailed:
+			text := "无法连接服务器，正在重试"
+			if failure != nil {
+				text += ": " + common.RedactSecrets(failure.Error(), r.vkey)
+			}
+			r.mu.Lock()
+			r.lastFailure = text
+			r.mu.Unlock()
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lastFailure != "" {
+		return statusNetworkFailed, r.lastFailure
+	}
+	return statusConnecting, ""
 }

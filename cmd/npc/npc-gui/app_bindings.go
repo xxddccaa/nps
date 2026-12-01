@@ -30,7 +30,7 @@ type ShortClient struct {
 	TLS     bool   `json:"tls"`
 	Running bool   `json:"running"` // 兼容旧版本，实际用Status
 	Error   string `json:"error"`   // 连接错误信息
-	Status  string `json:"status"`  // 连接状态: "stopped", "connecting", "connected"
+	Status  string `json:"status"`  // 连接状态: stopped, connecting, connected, auth_failed, network_failed
 }
 
 // ConnectionLog 连接日志项
@@ -439,11 +439,11 @@ func (a *App) GetShortcuts() ([]ShortClient, error) {
 
 	for i := range res {
 		res[i].Running = false
-		res[i].Status = "stopped"
+		res[i].Status = statusStopped
 		res[i].Error = ""
 		if run := lookupClientRun(res[i].Addr + "|" + res[i].Key); run != nil {
 			res[i].Status, res[i].Error = run.snapshot()
-			res[i].Running = res[i].Status == "connected"
+			res[i].Running = res[i].Status == statusConnected
 		}
 	}
 	return res, nil

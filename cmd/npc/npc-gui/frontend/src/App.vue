@@ -157,7 +157,7 @@
               <span class="switch">
                 <input
                   type="checkbox"
-                  :checked="client.status !== 'stopped'"
+                  :checked="isClientActive(client.status)"
                   @change="toggleClient(client)"
                 />
                 <span class="switch-thumb"></span>
@@ -380,6 +380,7 @@ import { App as AppAPI } from '../bindings/npc-gui/index.js'
 import { getClientId, parseShortcutCommand, shouldRestoreClient, shouldRestoreClientStates, validateManualShortcut } from './lib/clients.js'
 import { mergeLogs } from './lib/logs.js'
 import { normalizeSettings } from './lib/settings.js'
+import { getStatusLabel, isClientActive, statusBadgeClass } from './lib/status.js'
 
 export default {
   name: 'App',
@@ -904,7 +905,7 @@ export default {
       }
       
       // 根据status判断切换状态
-      const isCurrentlyRunning = client.status !== 'stopped'
+      const isCurrentlyRunning = isClientActive(client.status)
       const newState = !isCurrentlyRunning
       console.log('Toggling client:', { name: client.name, currentStatus: client.status, newState })
       
@@ -1014,29 +1015,6 @@ export default {
         showMessage('更新失败: ' + extractErrorMessage(error), 'error')
       } finally {
         updating.value = false
-      }
-    }
-
-    const getStatusLabel = (status) => {
-      switch (status) {
-        case 'connected':
-          return '已连接'
-        case 'connecting':
-          return '连接中'
-        case 'stopped':
-        default:
-          return '已停止'
-      }
-    }
-
-    const statusBadgeClass = (status) => {
-      switch (status) {
-        case 'connected':
-          return 'badge-success'
-        case 'connecting':
-          return 'badge-warning'
-        default:
-          return 'badge-muted'
       }
     }
 
@@ -1298,6 +1276,7 @@ export default {
       toggleClient,
       getStatusLabel,
       statusBadgeClass,
+      isClientActive,
       clearLogs,
       loadLogs,
       onLogScroll,
@@ -1917,6 +1896,11 @@ body {
 .badge-warning {
   background: var(--warning-soft);
   color: var(--warning);
+}
+
+.badge-danger {
+  background: var(--destructive-soft);
+  color: var(--destructive);
 }
 
 .badge-muted {
