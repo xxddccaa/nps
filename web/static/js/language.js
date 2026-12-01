@@ -274,6 +274,39 @@ function submitform(action, url, postdata, returnURL, button, onSuccess) {
     });
 }
 
+function npsAddressHTML(value) {
+    return String(value).replace(/[&<>"']/g, function (character) {
+        return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[character];
+    });
+}
+
+function npsEndpoint(host, port) {
+    host = String(host);
+    if (host.indexOf(':') !== -1 && host.charAt(0) !== '[') host = '[' + host + ']';
+    return host + (port ? ':' + port : '');
+}
+
+function npsAddressLink(scheme, address) {
+    return '<a href="' + npsAddressHTML(scheme + '://' + address) + '" target="_blank" rel="noopener noreferrer">' + npsAddressHTML(address) + '</a>';
+}
+
+function npsTunnelAddress(row, serverHost) {
+    if (row.Mode === 'secret' || row.Mode === 'p2p' || !row.Port) return '-';
+    var address = npsEndpoint(serverHost, row.Port);
+    return row.Mode === 'file' ? npsAddressLink('http', address) : npsAddressHTML(address);
+}
+
+function npsHostAddress(row, httpPort, httpsPort) {
+    if (row.Host.indexOf('*') !== -1) return npsAddressHTML(row.Host);
+    function link(scheme, port) {
+        if (!port) return '';
+        var defaultPort = scheme === 'https' ? '443' : '80';
+        return npsAddressLink(scheme, npsEndpoint(row.Host, String(port) === defaultPort ? '' : port));
+    }
+    if (row.Scheme === 'all') return [link('http', httpPort), link('https', httpsPort)].filter(Boolean).join('<br>');
+    return row.Scheme === 'https' ? link('https', httpsPort) : link('http', httpPort);
+}
+
 function changeunit(limit) {
     var size = "";
     if (limit < 0.1 * 1024) {

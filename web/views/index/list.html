@@ -174,8 +174,7 @@
                 sortable: false, //计算列，按 Port 排序即可
                 visible: true,//false表示不显示
                 formatter: function (value, row, index) {
-                    var address = {{.ip}} + ":" + row.Port
-                    return "<a href='http://" + address + "' target='_blank'>" + address + "</a>"
+                    return npsTunnelAddress(row, {{.ip}});
                 }
             },
             {

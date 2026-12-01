@@ -126,7 +126,7 @@
                 sortable: true,
                 visible: true,//false表示不显示
                 formatter: function (value, row, index) {
-                    return "<a href='http://" + row.Host + '{{.http_proxy_port}}'  + "' target='_blank'>" + row.Host + '{{.http_proxy_port}}' + "</a>"
+                    return npsHostAddress(row, {{.http_proxy_listen_port}}, {{.https_proxy_listen_port}});
                 }
             },
             {

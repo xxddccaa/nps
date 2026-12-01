@@ -98,6 +98,8 @@ func (s *BaseController) Prepare() {
 	s.Data["allow_local_proxy"] = globalSettings.AllowLocalProxy
 	s.Data["allow_user_change_username"] = globalSettings.AllowUserChangeUsername
 	httpPort := beego.AppConfig.String("http_proxy_port")
+	s.Data["http_proxy_listen_port"] = httpPort
+	s.Data["https_proxy_listen_port"] = beego.AppConfig.String("https_proxy_port")
 	if httpPort != "80" && globalSettings.ShowHttpProxyPort {
 		s.Data["http_proxy_port"] = ":" + httpPort
 	}
