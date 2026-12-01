@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,6 +140,20 @@ func cpuTicks(t *testing.T, pid int) float64 {
 	return u + s
 }
 
+// roundTrips defaults to 10000; NPS_ROUND_TRIPS lowers it on hosts with a small
+// ephemeral port range (macOS has 16384 ports and keeps TIME_WAIT for 30s).
+func roundTrips(t *testing.T) int {
+	t.Helper()
+	n := 10000
+	if v := os.Getenv("NPS_ROUND_TRIPS"); v != "" {
+		var err error
+		if n, err = strconv.Atoi(v); err != nil || n < 16 {
+			t.Fatalf("NPS_ROUND_TRIPS=%q: want an integer >= 16", v)
+		}
+	}
+	return n
+}
+
 func TestCLIForwardReconnectAndIdle(t *testing.T) {
 	nps, _ := filepath.Abs("../test-results/bin/nps")
 	npc, _ := filepath.Abs("../test-results/bin/npc")
@@ -214,13 +229,15 @@ func TestCLIForwardReconnectAndIdle(t *testing.T) {
 	waitFor(t, "initial tunnel", transfer)
 	prof := fmt.Sprintf("http://127.0.0.1:%d", clientProf)
 	base := goroutineCount(t, prof)
+	total := roundTrips(t)
+	perWorker := total / 16
 	var wg sync.WaitGroup
 	errs := make(chan error, 16)
 	for worker := 0; worker < 16; worker++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for i := 0; i < 625; i++ {
+			for i := 0; i < perWorker; i++ {
 				if err := transfer(); err != nil {
 					errs <- err
 					return
@@ -271,14 +288,20 @@ func TestCLIForwardReconnectAndIdle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	clock, err := exec.Command("getconf", "CLK_TCK").Output()
-	if err != nil {
-		t.Fatal(err)
+	// Idle CPU is read from /proc, so it is only measured on Linux; the
+	// goroutine growth check below runs everywhere.
+	measureCPU := runtime.GOOS == "linux"
+	var hz, before, beforeServer float64
+	if measureCPU {
+		clock, err := exec.Command("getconf", "CLK_TCK").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		hz, _ = strconv.ParseFloat(strings.TrimSpace(string(clock)), 64)
+		before = cpuTicks(t, clientProc.cmd.Process.Pid)
+		beforeServer = cpuTicks(t, server.cmd.Process.Pid)
 	}
-	hz, _ := strconv.ParseFloat(strings.TrimSpace(string(clock)), 64)
 	start := time.Now()
-	before := cpuTicks(t, clientProc.cmd.Process.Pid)
-	beforeServer := cpuTicks(t, server.cmd.Process.Pid)
 	for time.Since(start) < duration {
 		remaining := duration - time.Since(start)
 		if remaining > 30*time.Second {
@@ -292,9 +315,14 @@ func TestCLIForwardReconnectAndIdle(t *testing.T) {
 			t.Fatalf("idle goroutines growing: %d -> %d", settled, count)
 		}
 	}
+	summary := fmt.Sprintf("%d round trips + abrupt closes; HTTP + reconnect OK; goroutines baseline=%d settled=%d; idle=%s", perWorker*16, base, settled, duration)
+	if !measureCPU {
+		t.Logf("%s; idle CPU not measured on %s", summary, runtime.GOOS)
+		return
+	}
 	cpu := (cpuTicks(t, clientProc.cmd.Process.Pid) - before) / hz / time.Since(start).Seconds() * 100
 	serverCPU := (cpuTicks(t, server.cmd.Process.Pid) - beforeServer) / hz / time.Since(start).Seconds() * 100
-	t.Logf("10000 round trips + abrupt closes; HTTP + reconnect OK; goroutines baseline=%d settled=%d; idle=%s npc_cpu=%.3f%% nps_cpu=%.3f%%", base, settled, duration, cpu, serverCPU)
+	t.Logf("%s npc_cpu=%.3f%% nps_cpu=%.3f%%", summary, cpu, serverCPU)
 	if cpu > 2 || serverCPU > 2 {
 		t.Fatalf("unexpected idle CPU: npc=%.3f%% nps=%.3f%%", cpu, serverCPU)
 	}
