@@ -211,27 +211,15 @@ func (e *securityEnv) persistedIdentity(t *testing.T) []string {
 	return out
 }
 
-// assertIntact is the check run after every hostile request: the process is
-// up and still logs no panic, the bridge still answers, Alice's and Bob's
-// records are byte-for-byte what was seeded, and Alice's tunnel and host
-// still carry traffic through her already-connected npc.
-func (e *securityEnv) assertIntact(t *testing.T, after string) {
+// assertAlive checks only that nps survived: the process is up, the bridge
+// answers, and the logs show no runtime crash.
+func (e *securityEnv) assertAlive(t *testing.T, after string) {
 	t.Helper()
 	if !e.nps.alive() {
 		t.Fatalf("nps exited after %s", after)
 	}
 	if err := bridgeResponsive(e.bridgeAddr); err != nil {
 		t.Fatalf("bridge unusable after %s: %v", after, err)
-	}
-	if d := diffState(e.baseline, e.snapshot(t).victimState()); d != "" {
-		t.Fatalf("existing data changed after %s:%s", after, d)
-	}
-	// Temporary (NoStore) records must never reach the data files.
-	if got, want := e.persistedIdentity(t), e.persisted; !reflect.DeepEqual(got, want) {
-		t.Fatalf("data files changed after %s:%s", after, listDiff(want, got))
-	}
-	if err := e.checkAliceServices(); err != nil {
-		t.Fatalf("alice's services broke after %s: %v", after, err)
 	}
 	for _, name := range []string{"nps.log", "nps.out"} {
 		b, _ := os.ReadFile(filepath.Join(e.dir, name))
@@ -244,6 +232,31 @@ func (e *securityEnv) assertIntact(t *testing.T, after string) {
 			e.warnedRecovered = true
 			t.Logf("nps recovered a panic in a config connection (seen after %s):\n%s", after, tail(filepath.Join(e.dir, name), 3000))
 		}
+	}
+}
+
+// victimDiff describes how Alice's and Bob's records, or the data files,
+// differ from the seeded state; it is empty when nothing changed.
+func (e *securityEnv) victimDiff(t *testing.T) string {
+	t.Helper()
+	d := diffState(e.baseline, e.snapshot(t).victimState())
+	if got, want := e.persistedIdentity(t), e.persisted; !reflect.DeepEqual(got, want) {
+		d += "\ndata files:" + listDiff(want, got)
+	}
+	return d
+}
+
+// assertIntact is the check run after every hostile request: nps is alive,
+// Alice's and Bob's records are what was seeded (in memory and on disk), and
+// Alice's tunnel and host still carry traffic through her already-connected npc.
+func (e *securityEnv) assertIntact(t *testing.T, after string) {
+	t.Helper()
+	e.assertAlive(t, after)
+	if d := e.victimDiff(t); d != "" {
+		t.Fatalf("existing data changed after %s:%s", after, d)
+	}
+	if err := e.checkAliceServices(); err != nil {
+		t.Fatalf("alice's services broke after %s: %v", after, err)
 	}
 }
 
