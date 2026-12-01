@@ -64,17 +64,12 @@ func main() {
 		Hidden:           hasHiddenFlag(os.Args[1:]),
 	})
 
-	// 点击关闭按钮时隐藏窗口而不是退出（托盘应用常驻）
-	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		if isQuitting() {
-			return
-		}
-		event.Cancel()
-		window.Hide()
-	})
-
 	instance := NewApp(app, window)
 	mainApp.Store(instance)
+
+	// 点击关闭按钮时隐藏窗口而不是退出（托盘应用常驻）
+	window.RegisterHook(events.Common.WindowClosing, instance.handleWindowClosing)
+
 	app.RegisterService(application.NewService(instance))
 
 	if runErr := app.Run(); runErr != nil {

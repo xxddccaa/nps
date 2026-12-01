@@ -44,3 +44,24 @@ func (a *App) showMainWindow() {
 	a.window.UnMinimise()
 	a.window.Focus()
 }
+
+// handleWindowClosing keeps the process alive in the tray when the close button is pressed.
+func (a *App) handleWindowClosing(event *application.WindowEvent) {
+	if isQuitting() {
+		return
+	}
+	event.Cancel()
+	a.window.Hide()
+	// The hint runs on its own goroutine: the modal box would otherwise stall the window-event loop
+	// that is currently executing this hook.
+	if trayHintMarker().claim() {
+		go a.showTrayHint()
+	}
+}
+
+func (a *App) showTrayHint() {
+	a.app.Dialog.Info().
+		SetTitle("NPS 客户端").
+		SetMessage("窗口已关闭，程序仍在系统托盘中运行，已启动的客户端不会断开。\n\n单击托盘图标可重新打开窗口；要彻底退出，请右键托盘图标选择“退出”。").
+		Show()
+}
