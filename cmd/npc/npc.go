@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,18 @@ var (
 	serviceConfigPath = flag.String("service_config", "", "Private service credential file")
 )
 
+func npcFileLoggerConfig(path, level string) (string, error) {
+	parsedLevel, err := strconv.Atoi(level)
+	if err != nil || parsedLevel < 0 || parsedLevel > 7 {
+		return "", fmt.Errorf("log level must be between 0 and 7")
+	}
+	configuration, err := json.Marshal(map[string]interface{}{
+		"level": parsedLevel, "filename": path, "daily": false, "maxlines": 100000, "color": true,
+		"perm": "0600", "rotateperm": "0600",
+	})
+	return string(configuration), err
+}
+
 func main() {
 	flag.Parse()
 	if *serviceConfigPath != "" {
@@ -67,13 +80,18 @@ func main() {
 	if *logPath == "" {
 		*logPath = common.GetNpcLogPath()
 	}
-	if common.IsWindows() {
-		*logPath = strings.Replace(*logPath, "\\", "\\\\", -1)
-	}
 	if *debug {
 		logs.SetLogger(logs.AdapterConsole, `{"level":`+*logLevel+`,"color":true}`)
 	} else {
-		logs.SetLogger(logs.AdapterFile, `{"level":`+*logLevel+`,"filename":"`+*logPath+`","daily":false,"maxlines":100000,"color":true}`)
+		configuration, err := npcFileLoggerConfig(*logPath, *logLevel)
+		if err != nil {
+			logs.Error("invalid log configuration: %v", err)
+			return
+		}
+		if err := logs.SetLogger(logs.AdapterFile, configuration); err != nil {
+			logs.Error("could not open private log: %v", err)
+			return
+		}
 	}
 
 	// init service
