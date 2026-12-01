@@ -177,7 +177,7 @@ func (r *clientRun) beginAttempt(instance rpcClient) {
 }
 
 func (r *clientRun) endAttempt(failure error) {
-	text := "连接已断开，正在重新连接"
+	text := "网络连接失败，正在重试"
 	if failure != nil {
 		text += ": " + common.RedactSecrets(failure.Error(), r.vkey)
 	}
@@ -217,7 +217,7 @@ func (r *clientRun) snapshot() (status, errText string) {
 		case state == client.StateAuthFailed || errors.Is(failure, client.ErrAuthFailed):
 			return statusAuthFailed, authFailedText
 		case state == client.StateNetworkFailed:
-			text := "无法连接服务器，正在重试"
+			text := "网络连接失败，正在重试"
 			if failure != nil {
 				text += ": " + common.RedactSecrets(failure.Error(), r.vkey)
 			}

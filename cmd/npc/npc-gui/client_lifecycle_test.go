@@ -300,7 +300,7 @@ func TestStatusDistinguishesFailureKinds(testHandle *testing.T) {
 		wantText  string
 	}{
 		{name: "connecting", state: client.StateConnecting, wantState: "connecting"},
-		{name: "network failure", state: client.StateNetworkFailed, failure: errors.New("dial tcp srv:1: connection refused to private-key"), wantState: "network_failed", wantText: "无法连接服务器，正在重试: dial tcp srv:1: connection refused to ***"},
+		{name: "network failure", state: client.StateNetworkFailed, failure: errors.New("dial tcp srv:1: connection refused to private-key"), wantState: "network_failed", wantText: "网络连接失败，正在重试: dial tcp srv:1: connection refused to ***"},
 		{name: "authentication failure", state: client.StateAuthFailed, failure: client.ErrAuthFailed, wantState: "auth_failed"},
 	}
 	for _, testCase := range testCases {
@@ -324,6 +324,23 @@ func TestStatusDistinguishesFailureKinds(testHandle *testing.T) {
 				testHandle.Fatal("a client that is not connected must not report Running")
 			}
 		})
+	}
+}
+
+func TestFailureTextDoesNotClaimADropForAClientThatNeverConnected(testHandle *testing.T) {
+	factory := &fakeFactory{returnNow: true, onStart: func(instance *fakeRPC) {
+		instance.setStatus(client.StateNetworkFailed, errors.New("connection refused"))
+	}}
+	installFakeClients(testHandle, factory)
+	app := &App{}
+	addShortcut(ShortClient{Name: "n", Addr: "srv:1", Key: "k"})
+	if err := app.ToggleClient("n", "srv:1", "k", false, true); err != nil {
+		testHandle.Fatal(err)
+	}
+	eventually(testHandle, "two attempts", func() bool { return factory.count() >= 2 })
+	list, _ := app.GetShortcuts()
+	if want := "网络连接失败，正在重试: connection refused"; list[0].Error != want {
+		testHandle.Fatalf("error text between attempts = %q, want %q", list[0].Error, want)
 	}
 }
 
