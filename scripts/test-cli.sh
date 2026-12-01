@@ -6,7 +6,7 @@ export GOMAXPROCS=4
 # Legacy mux/pmux tests start fixed-port services and include infinite waits.
 go test -race -p 2 ./lib/nps_mux -run '^(TestReceive|TestConnMap)' -count=1 -timeout=90s
 go test -race -p 2 ./lib/pmux -run '^TestPortConn' -count=1 -timeout=60s
-go test -race -p 2 ./lib/install ./lib/config ./lib/conn ./lib/file ./lib/rate ./lib/version ./server/proxy ./bridge ./web/controllers ./client -count=1 -timeout=180s
+go test -race -p 2 ./lib/install ./lib/config ./lib/conn ./lib/file ./lib/rate ./lib/version ./lib/crypt ./lib/goroutine ./server ./server/proxy ./bridge ./web/controllers ./client ./cmd/nps -count=1 -timeout=300s
 mkdir -p test-results/bin
 CGO_ENABLED=0 go build -p 2 -o test-results/bin/nps ./cmd/nps/nps.go
 CGO_ENABLED=0 go build -p 2 -o test-results/bin/npc ./cmd/npc/npc.go
