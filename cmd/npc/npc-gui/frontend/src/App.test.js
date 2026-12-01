@@ -250,6 +250,21 @@ describe('App helper integration', () => {
       errorSpy.mockRestore()
     })
 
+    it('keeps the log filter on a client whose address was edited', async () => {
+      wrapper = mount(App)
+      await flushPromises()
+      wrapper.vm.selectedClientId = 'server|secret'
+      wrapper.vm.showEditDialog({ name: 'test', addr: 'server', key: 'secret', tls: false })
+      fill(wrapper.vm, { name: 'test', addr: 'server:9000', key: 'secret' })
+      await wrapper.vm.submitManualAdd()
+      expect(wrapper.vm.selectedClientId).toBe('server:9000|secret')
+      wrapper.vm.selectedClientId = 'unrelated|k'
+      wrapper.vm.showEditDialog({ name: 'test', addr: 'server', key: 'secret', tls: false })
+      fill(wrapper.vm, { name: 'test', addr: 'server:9001', key: 'secret' })
+      await wrapper.vm.submitManualAdd()
+      expect(wrapper.vm.selectedClientId).toBe('unrelated|k')
+    })
+
     it('edits an existing client in place through UpdateShortcut', async () => {
       wrapper = mount(App)
       await flushPromises()

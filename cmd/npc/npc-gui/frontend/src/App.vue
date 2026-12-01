@@ -879,6 +879,10 @@ export default {
           ? await UpdateShortcut(editing.addr, editing.key, JSON.stringify(shortClient))
           : await AddShortcut(JSON.stringify(shortClient))
 
+        // The log filter is keyed by addr|key, which an edit may have changed.
+        if (editing && selectedClientId.value === getClientId(editing.addr, editing.key)) {
+          selectedClientId.value = getClientId(shortClient.addr, shortClient.key)
+        }
         closeManualAddDialog()
         await loadClients()
         if (result && result.warning) {
