@@ -47,8 +47,15 @@ func InitFromCsv() {
 	}
 	//Initialize services in server-side files
 	file.GetDb().JsonDb.Tasks.Range(func(key, value interface{}) bool {
-		if value.(*file.Tunnel).Status {
-			AddTask(value.(*file.Tunnel))
+		t := value.(*file.Tunnel)
+		// A stored internal-mode task would os.Exit on every start; tcpTrans
+		// predates the web validation and is still restored.
+		if !file.IsUserTunnelMode(t.Mode) && t.Mode != "tcpTrans" {
+			logs.Error("skip task %d: unsupported tunnel type %q", t.Id, t.Mode)
+			return true
+		}
+		if t.Status {
+			AddTask(t)
 		}
 		return true
 	})

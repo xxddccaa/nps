@@ -597,7 +597,7 @@ loop:
 				c.WriteAddOk()
 			}
 		case common.NEW_TASK:
-			if t, err := c.GetTaskInfo(); err != nil || !registered {
+			if t, err := c.GetTaskInfo(); err != nil || !registered || !file.IsUserTunnelMode(t.Mode) {
 				fail = true
 				c.WriteAddFail()
 				break loop

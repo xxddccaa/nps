@@ -82,6 +82,19 @@ func NewClient(vKey string, noStore bool, noDisplay bool) *Client {
 	}
 }
 
+// userTunnelModes are the tunnel types the web UI and npc config files offer.
+var userTunnelModes = map[string]bool{
+	"tcp": true, "udp": true, "httpProxy": true, "socks5": true,
+	"secret": true, "p2p": true, "file": true,
+}
+
+// IsUserTunnelMode reports whether a tunnel type may be created from outside.
+// webServer and httpHostServer are internal singletons: starting another one
+// fails to bind its port and calls os.Exit.
+func IsUserTunnelMode(mode string) bool {
+	return userTunnelModes[mode]
+}
+
 // NewConfigModeClient builds the temporary client registered by npc's
 // config-file mode. Only the fields npc sends (lib/config dealCommon) are kept:
 // the rest, such as Id or ConfigConnAllow, is admin-controlled and must not be

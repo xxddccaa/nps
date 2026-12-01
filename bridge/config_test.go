@@ -109,3 +109,20 @@ func TestConfigChannelPublicKeyMustRegisterBeforeTasks(t *testing.T) {
 		t.Fatal("task attached to the shared public client")
 	}
 }
+
+// httpHostServer/webServer are internal singletons; starting a second one
+// fails to bind and calls os.Exit, so npc must not be able to request them.
+func TestConfigChannelRejectsInternalTunnelModes(t *testing.T) {
+	for _, mode := range []string{"httpHostServer", "webServer", "tcpTrans", "bogus"} {
+		t.Run(mode, func(t *testing.T) {
+			tb := newTestBridge(t)
+			owner := newDbClient(t, "cfg-mode-"+mode, true)
+			npc := tb.startConfig(t, false, owner)
+			npc.send(common.NEW_TASK, &file.Tunnel{Mode: mode, Ports: strconv.Itoa(freePort(t)), Target: &file.Target{TargetStr: "22"}})
+			npc.mustReply(false)
+			if n := len(tb.openedTasks()); n != 0 || owner.GetTunnelNum() != 0 {
+				t.Fatalf("mode %q accepted (opened %d)", mode, n)
+			}
+		})
+	}
+}
