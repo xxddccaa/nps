@@ -374,11 +374,12 @@
 </template>
 
 <script>
-import { ref, onMounted, computed, watch, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 // 直接导入 Wails 生成的 API 绑定
 import { App as AppAPI } from '../bindings/npc-gui/index.js'
 import { getClientId, parseShortcutCommand, shouldRestoreClient, shouldRestoreClientStates, validateManualShortcut } from './lib/clients.js'
 import { mergeLogs } from './lib/logs.js'
+import { createVisibilityPoller } from './lib/polling.js'
 import { normalizeSettings } from './lib/settings.js'
 import { getStatusLabel, isClientActive, statusBadgeClass } from './lib/status.js'
 
@@ -1153,21 +1154,14 @@ export default {
       }, 50)
     })
 
-    // 监听日志view激活，定期刷新日志
-    let logRefreshInterval = null
+    // 监听日志view激活，定期刷新日志（窗口隐藏时暂停）
+    const logPoller = createVisibilityPoller({ task: () => loadLogs(), intervalMs: 3000 })
     watch(activeView, (newView) => {
-      // 清除旧的刷新间隔
-      if (logRefreshInterval) {
-        clearInterval(logRefreshInterval)
-        logRefreshInterval = null
-      }
-
       if (newView === 'logs') {
         loadLogs()
-        // 设置日志刷新间隔为 3 秒，减少频率避免页面频繁闪烁
-        logRefreshInterval = setInterval(() => {
-          loadLogs()
-        }, 3000)
+        logPoller.start()
+      } else {
+        logPoller.stop()
       }
     })
 
@@ -1175,6 +1169,9 @@ export default {
     watch(themeMode, (newMode) => {
       applyThemeMode(newMode)
     })
+
+    const clientPoller = createVisibilityPoller({ task: () => loadClients(), intervalMs: 2000 })
+    let removeThemeListener = () => {}
 
     onMounted(async () => {
       // 先加载本地设置
@@ -1206,31 +1203,28 @@ export default {
       // 启动时自动检测升级（后台静默检查）
       checkForUpdate(true)
 
-      // 每 2 秒自动刷新客户端状态，保持与服务器同步
-      const refreshInterval = setInterval(() => {
-        loadClients()
-      }, 2000)
+      // 每 2 秒自动刷新客户端状态（窗口隐藏时暂停）
+      clientPoller.start()
 
       // 如果初始视图是日志，则加载日志
       if (activeView.value === 'logs') {
         loadLogs()
-        logRefreshInterval = setInterval(() => {
-          loadLogs()
-        }, 3000)
+        logPoller.start()
       }
 
-      // Cleanup interval on unmount
-      return () => {
-        clearInterval(refreshInterval)
-        if (logRefreshInterval) {
-          clearInterval(logRefreshInterval)
-        }
+      removeThemeListener = () => {
         if (mediaQuery.removeEventListener) {
           mediaQuery.removeEventListener('change', handleThemeChange)
         } else if (mediaQuery.removeListener) {
           mediaQuery.removeListener(handleThemeChange)
         }
       }
+    })
+
+    onBeforeUnmount(() => {
+      clientPoller.stop()
+      logPoller.stop()
+      removeThemeListener()
     })
 
     return {

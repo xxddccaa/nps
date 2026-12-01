@@ -78,4 +78,47 @@ describe('App helper integration', () => {
     expect(AppAPI.AddShortcutFromBase64).not.toHaveBeenCalled()
     expect(wrapper.vm.message.text).toBe('快捷启动命令格式错误')
   })
+
+  describe('client polling', () => {
+    let visibility
+    const setVisibility = (state) => {
+      visibility = state
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    beforeEach(() => {
+      visibility = 'visible'
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+    })
+
+    afterEach(() => {
+      delete document.visibilityState
+    })
+
+    it('polls every two seconds, pauses while hidden and refreshes when shown', async () => {
+      wrapper = mount(App)
+      await flushPromises()
+      const base = AppAPI.GetShortcuts.mock.calls.length
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(AppAPI.GetShortcuts.mock.calls.length).toBe(base + 2)
+
+      setVisibility('hidden')
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(AppAPI.GetShortcuts.mock.calls.length).toBe(base + 2)
+
+      setVisibility('visible')
+      await flushPromises()
+      expect(AppAPI.GetShortcuts.mock.calls.length).toBe(base + 3)
+    })
+
+    it('stops polling after unmount', async () => {
+      wrapper = mount(App)
+      await flushPromises()
+      wrapper.unmount()
+      wrapper = null
+      const after = AppAPI.GetShortcuts.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(AppAPI.GetShortcuts.mock.calls.length).toBe(after)
+    })
+  })
 })
