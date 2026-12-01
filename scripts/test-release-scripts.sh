@@ -572,6 +572,57 @@ test_matrix_rejects_an_unknown_kind() {
   assert_contains "usage"
 }
 
+# --- hard-coded lists must follow build.assets.sh --list ----------------------------
+
+# Adding a platform to build.assets.sh must also update verify-assets.sh and publish-release.sh.
+# CI derives its matrix from --list, but these two keep their own copies, and a stale copy would
+# only fail at the very end of a release.
+
+# bash_array <name> <file>: the sorted words of `name=(...)`, which may span several lines. awk
+# looks for the closing parenthesis on the opening line too; a sed range would not.
+bash_array() {
+  awk -v name="$1" '
+    $0 ~ "^" name "=\\(" { collecting = 1 }
+    collecting { print }
+    collecting && /\)/ { exit }
+  ' "$2" | tr -d '()' | sed "s/^$1=//" | tr -s ' \n' '\n\n' | grep -v '^$' | sort | tr '\n' ' '
+}
+
+test_verify_assets_lists_the_same_targets_as_the_build() {
+  list=$(bash "$root/build.assets.sh" --list)
+  cli_want=$(grep -v '^gui_' <<< "$list" | sort | tr '\n' ' ')
+  gui_want=$(grep '^gui_' <<< "$list" | sed 's/^gui_//' | sort | tr '\n' ' ')
+  # Both arrays are written as `name=(a b c` ... `)`, possibly over several lines.
+  cli_got=$(bash_array targets "$root/scripts/verify-assets.sh")
+  gui_got=$(bash_array gui_targets "$root/scripts/verify-assets.sh")
+  [[ $cli_got == "$cli_want" ]] || die "verify-assets.sh CLI targets differ from build.assets.sh --list.
+verify: $cli_got
+build:  $cli_want"
+  [[ $gui_got == "$gui_want" ]] || die "verify-assets.sh GUI targets differ from build.assets.sh --list.
+verify: $gui_got
+build:  $gui_want"
+}
+
+test_verify_assets_counts_match_the_target_list() {
+  list=$(bash "$root/build.assets.sh" --list)
+  cli=$(grep -vc '^gui_' <<< "$list")
+  gui=$(grep -c '^gui_' <<< "$list")
+  grep -q "test \"\$count\" -eq $((cli * 2))" "$root/scripts/verify-assets.sh" ||
+    die "verify-assets.sh must expect $((cli * 2)) CLI archives"
+  grep -q "test \"\$gui_count\" -eq $gui" "$root/scripts/verify-assets.sh" ||
+    die "verify-assets.sh must expect $gui GUI archives"
+}
+
+test_publish_expects_the_asset_count_the_build_produces() {
+  list=$(bash "$root/build.assets.sh" --list)
+  cli=$(grep -vc '^gui_' <<< "$list")
+  gui=$(grep -c '^gui_' <<< "$list")
+  # every archive plus BUILDINFO.txt and SHA256SUMS
+  want=$((cli * 2 + gui + 2))
+  got=$(sed -n 's/^expected_assets=\([0-9]*\).*/\1/p' "$root/scripts/publish-release.sh")
+  [[ $got -eq $want ]] || die "publish-release.sh expects $got assets but the build produces $want"
+}
+
 # --- runner ------------------------------------------------------------------
 
 tests=$(declare -F | awk '{print $3}' | grep '^test_' || true)
