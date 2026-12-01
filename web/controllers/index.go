@@ -297,7 +297,10 @@ func (s *IndexController) Edit() {
 			file.GetDb().UpdateTask(t)
 			if wasRunning {
 				server.StopServer(t.Id)
-				server.StartTask(t.Id)
+				if err := server.StartTask(t.Id); err != nil {
+					s.AjaxErr(err.Error())
+					return
+				}
 			}
 		}
 		s.AjaxOk("modified success")
