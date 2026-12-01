@@ -220,15 +220,21 @@ function validateRequiredFields(formSelector) {
 
 var nps_submitting = false;
 var nps_batch_submitting = false;
+function npsConfirmMessage(action, url) {
+    var clientDeletion = action === 'delete' && /\/client\/del(?:\?|$)/.test(url);
+    var key = clientDeletion ? 'deleteclient' : action;
+    var messages = languages && languages.content && languages.content.confirm;
+    var translation = messages && messages[key];
+    return translation && (translation[languages.current] || translation[languages.default])
+        || (clientDeletion ? 'Delete clients and all their tunnels and domains?' : 'Are you sure you want to ' + action + ' it?');
+}
 function submitform(action, url, postdata, returnURL, button, onSuccess) {
     if (nps_submitting) return;
     var listOperation = ['start', 'stop', 'delete', 'copy'].indexOf(action) !== -1;
     if (!listOperation && ['add', 'edit', 'global'].indexOf(action) === -1) return;
     if ((action === 'add' || action === 'edit') && !validateRequiredFields('form')) return;
     if (listOperation) {
-        var confirmObj = (languages && languages['content'] && languages['content']['confirm']) ? languages['content']['confirm'][action] : null;
-        var confirmMsg = (confirmObj && (confirmObj[languages['current']] || confirmObj[languages['default']])) || ('Are you sure you want to ' + action + ' it?');
-        if (!confirm(confirmMsg)) return;
+        if (!confirm(npsConfirmMessage(action, url))) return;
     }
     var control = $(button || document.activeElement).filter('button, a, input[type="submit"], input[type="button"]');
     var wasDisabled = control.prop('disabled') || false;
@@ -290,27 +296,30 @@ function changeunit(limit) {
 }
 
 function batchDelete(url) {
+    if (nps_batch_submitting) return;
     var rows = $('#table').bootstrapTable('getSelections');
     if (rows.length === 0) {
-        alert(languages && languages['content'] && languages['content']['confirm'] && languages['content']['confirm']['noselected']
+        toastr.error(languages && languages['content'] && languages['content']['confirm'] && languages['content']['confirm']['noselected']
             ? (languages['content']['confirm']['noselected'][languages['current']] || languages['content']['confirm']['noselected'][languages['default']] || 'Please select items to delete.')
             : 'Please select items to delete.');
         return;
     }
-    var confirmObj = (languages && languages['content'] && languages['content']['confirm']) ? languages['content']['confirm']['delete'] : null;
-    var confirmMsg = (confirmObj && (confirmObj[languages['current']] || confirmObj[languages['default']])) || ('Are you sure you want to delete ' + rows.length + ' items?');
-    if (!confirm(confirmMsg + ' (' + rows.length + ' ' + (rows.length > 1 ? 'items' : 'item') + ')')) return;
-    if (nps_batch_submitting) return;
+    if (!confirm(npsConfirmMessage('delete', url) + ' (' + rows.length + ')')) return;
     nps_batch_submitting = true;
     var ids = [];
     for (var i = 0; i < rows.length; i++) {
         ids.push(rows[i].Id);
     }
     var idx = 0;
+    var succeeded = 0;
+    var failed = [];
     function next() {
         if (idx >= ids.length) {
             nps_batch_submitting = false;
-            document.location.reload();
+            var summary = langreply('Succeeded') + ': ' + succeeded + ', ' + langreply('Failed') + ': ' + failed.length;
+            if (failed.length) toastr.error(summary + ' (ID: ' + failed.join(', ') + ')');
+            else toastr.success(summary);
+            $('#table').bootstrapTable('refresh');
             return;
         }
         $.ajax({
@@ -318,10 +327,17 @@ function batchDelete(url) {
             url: url,
             data: { id: ids[idx] },
             success: function (res) {
+                if (res && res.status == 1) succeeded++;
+                else failed.push(ids[idx]);
                 idx++;
                 next();
             },
-            error: function () {
+            error: function (xhr) {
+                if (xhr && xhr.status === 401) {
+                    nps_batch_submitting = false;
+                    return;
+                }
+                failed.push(ids[idx]);
                 idx++;
                 next();
             }

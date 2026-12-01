@@ -881,6 +881,10 @@
 	</lang>
 
 	<confirm>
+		<lang id="deleteclient">
+			<zh-CN>删除客户端将同时删除其所有隧道和域名，确定继续吗？</zh-CN>
+			<en-US>Delete clients and all their tunnels and domains?</en-US>
+		</lang>
 		<lang id="delete">
 			<zh-CN>你确定你要删除它吗？</zh-CN>
 			<en-US>Are you sure you want to delete it?</en-US>
@@ -904,6 +908,14 @@
 	</confirm>
 
 	<reply>
+		<lang id="succeeded">
+			<zh-CN>成功</zh-CN>
+			<en-US>Succeeded</en-US>
+		</lang>
+		<lang id="failed">
+			<zh-CN>失败</zh-CN>
+			<en-US>Failed</en-US>
+		</lang>
 		<lang id="adderrortheclientcannotbefound">
 			<zh-CN>添加错误，找不到客户端</zh-CN>
 			<en-US>Add error, the client can not be found</en-US>
