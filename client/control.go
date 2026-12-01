@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -55,7 +54,7 @@ func GetTaskStatus(path string) {
 		log.Fatalln(err)
 	}
 	//read now vKey and write to server
-	if f, err := common.ReadAllFromFile(filepath.Join(common.GetTmpPath(), "npc_vkey.txt")); err != nil {
+	if f, err := common.ReadAllFromFile(common.GetNpcVkeyPath()); err != nil {
 		log.Fatalln(err)
 	} else if _, err := c.Write([]byte(crypt.Md5(string(f)))); err != nil {
 		log.Fatalln(err)
@@ -149,7 +148,9 @@ re:
 		}
 		vkey = string(b)
 	}
-	os.WriteFile(filepath.Join(common.GetTmpPath(), "npc_vkey.txt"), []byte(vkey), 0600)
+	if err := common.WritePrivateFile(common.GetNpcVkeyPath(), []byte(vkey)); err != nil {
+		logs.Error("could not save client status key: %v", err)
+	}
 
 	//send hosts to server
 	for _, v := range cnf.Hosts {

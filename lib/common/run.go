@@ -104,6 +104,10 @@ func GetTmpPath() string {
 	return path
 }
 
+func GetNpcVkeyPath() string {
+	return filepath.Join(GetAppPath(), "npc_vkey.txt")
+}
+
 // config file path
 func GetConfigPath() string {
 	var path string
