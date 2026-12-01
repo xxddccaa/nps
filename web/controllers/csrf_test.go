@@ -88,3 +88,16 @@ func TestSameSiteRefererAllowsAjaxWithoutOrigin(t *testing.T) {
 		t.Fatalf("same-site Referer rejected: %d %s", result.Code, result.Body)
 	}
 }
+
+func TestMutationsRequirePost(t *testing.T) {
+	for _, path := range []string{"/client/del", "/client/changestatus", "/index/start", "/index/stop", "/index/copy", "/index/del", "/index/hoststart", "/index/hoststop", "/index/delhost", "/client/add", "/client/edit", "/index/add", "/index/edit", "/index/addhost", "/index/edithost"} {
+		for _, method := range []string{http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions} {
+			t.Run(path+"/"+method, func(t *testing.T) {
+				result := do(t, loginAdmin(t), method, path, url.Values{}, map[string]string{"X-Requested-With": "XMLHttpRequest", "Origin": testServer.URL})
+				if result.Code != http.StatusMethodNotAllowed {
+					t.Fatalf("non-POST mutation accepted: %d %s", result.Code, result.Body)
+				}
+			})
+		}
+	}
+}

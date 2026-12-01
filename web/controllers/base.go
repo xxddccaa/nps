@@ -55,7 +55,16 @@ func (s *BaseController) Prepare() {
 		s.SetSession("isAdmin", true)
 		s.Data["isAdmin"] = true
 	}
-	if (apiAuth || s.GetSession("auth") == true) && s.Ctx.Request.Method == http.MethodGet && mutatingActions[s.controllerName+"/"+s.actionName] {
+	action := s.controllerName + "/" + s.actionName
+	method := s.Ctx.Request.Method
+	if mutatingActions[action] && method != http.MethodPost {
+		s.Ctx.ResponseWriter.Header().Set("Allow", http.MethodPost)
+		s.Ctx.ResponseWriter.WriteHeader(http.StatusMethodNotAllowed)
+		s.StopRun()
+		return
+	}
+	if formActions[action] && method != http.MethodGet && method != http.MethodPost {
+		s.Ctx.ResponseWriter.Header().Set("Allow", "GET, POST")
 		s.Ctx.ResponseWriter.WriteHeader(http.StatusMethodNotAllowed)
 		s.StopRun()
 		return
@@ -157,6 +166,12 @@ var mutatingActions = map[string]bool{
 	"index/del": true, "index/stop": true, "index/start": true, "index/copy": true,
 	"index/delhost": true, "index/hoststop": true, "index/hoststart": true,
 	"global/save": true,
+}
+
+var formActions = map[string]bool{
+	"client/add": true, "client/edit": true,
+	"index/add": true, "index/edit": true,
+	"index/addhost": true, "index/edithost": true,
 }
 
 func (s *BaseController) sameSiteRequest() bool {
