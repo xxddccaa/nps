@@ -31,6 +31,8 @@ type securityOptions struct {
 	// BlankPublicVkey writes "public_vkey=" and OmitPublicVkey leaves the key
 	// out of nps.conf; both must disable public registration.
 	BlankPublicVkey, OmitPublicVkey bool
+	// AllowPorts is written to nps.conf as allow_ports (empty means no limit).
+	AllowPorts string
 }
 
 type securityEnv struct {
@@ -161,8 +163,8 @@ func newSecurityEnv(t *testing.T, opts securityOptions) *securityEnv {
 	} else if opts.OmitPublicVkey {
 		public = ""
 	}
-	nps := fmt.Sprintf("bridge_type=tcp\nbridge_ip=127.0.0.1\nbridge_port=%d\nweb_ip=127.0.0.1\nweb_port=%d\nweb_username=admin\nweb_password=%s\nauth_key=%s\n%shttp_proxy_ip=127.0.0.1\nhttp_proxy_port=%d\nhttps_proxy_port=\ntls_enable=false\nlog_level=6\nflow_store_interval=0\nallow_local_proxy=true\npprof_ip=127.0.0.1\npprof_port=%d\n",
-		port(e.bridgeAddr), port(e.webAddr), randomHex(t, 8), e.authKey, public, port(e.httpAddr), port(e.pprofAddr))
+	nps := fmt.Sprintf("bridge_type=tcp\nbridge_ip=127.0.0.1\nbridge_port=%d\nweb_ip=127.0.0.1\nweb_port=%d\nweb_username=admin\nweb_password=%s\nauth_key=%s\n%shttp_proxy_ip=127.0.0.1\nhttp_proxy_port=%d\nhttps_proxy_port=\ntls_enable=false\nlog_level=6\nflow_store_interval=0\nallow_local_proxy=true\nallow_ports=%s\npprof_ip=127.0.0.1\npprof_port=%d\n",
+		port(e.bridgeAddr), port(e.webAddr), randomHex(t, 8), e.authKey, public, port(e.httpAddr), opts.AllowPorts, port(e.pprofAddr))
 	if err := os.WriteFile(filepath.Join(conf, "nps.conf"), []byte(nps), 0600); err != nil {
 		t.Fatal(err)
 	}
