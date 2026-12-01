@@ -1,0 +1,38 @@
+name: Validate GUI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The GUI module requires Go 1.25+ (wails v3), so it cannot reuse the CLI job's 1.24.9.
+      # Keep this in sync with gui_toolchain in build.assets.sh.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.6'
+          cache-dependency-path: |
+            go.sum
+            cmd/npc/npc-gui/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Same script as the release build, so CI breaks when the release packaging would.
+      - run: bash build.assets.sh gui_windows_amd64
+      - run: bash build.assets.sh gui_windows_arm64
+      - name: Check GUI archives
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            dir=$(mktemp -d)
+            unzip -q "dist/npc-gui-windows-$arch.zip" -d "$dir"
+            test "$(ls "$dir" | sort | tr '\n' ' ')" = 'LICENSE npc-gui.exe '
+            go version -m "$dir/npc-gui.exe" | grep -q "GOARCH=$arch\$"
+            # "(GUI)" is the windowsgui subsystem; a console build would show a terminal window.
+            file "$dir/npc-gui.exe" | grep -q 'PE32+ executable (GUI)'
+          done
