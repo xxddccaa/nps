@@ -73,6 +73,13 @@ func (e *securityEnv) snapshot(t *testing.T) *securitySnapshot {
 	return s
 }
 
+func orEmpty(v any) any {
+	if v == nil {
+		return ""
+	}
+	return v
+}
+
 func pickFields(r map[string]any, keys ...string) map[string]any {
 	v := map[string]any{}
 	for _, k := range keys {
@@ -202,7 +209,8 @@ func (e *securityEnv) persistedIdentity(t *testing.T) []string {
 			case "tasks":
 				key += fmt.Sprintf(" mode=%v port=%v target=%v", r["Mode"], r["Port"], nested(r, "Target", "TargetStr"))
 			case "hosts":
-				key += fmt.Sprintf(" host=%v cert=%v target=%v", r["Host"], r["CertFilePath"], nested(r, "Target", "TargetStr"))
+				// nps adds the empty cert field to records it rewrites.
+				key += fmt.Sprintf(" host=%v cert=%v target=%v", r["Host"], orEmpty(r["CertFilePath"]), nested(r, "Target", "TargetStr"))
 			}
 			out = append(out, key)
 		}
