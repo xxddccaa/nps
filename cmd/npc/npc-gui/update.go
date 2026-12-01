@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +19,7 @@ import (
 )
 
 const (
-	updateRepo     = "yisier/nps"
+	updateRepo     = version.Repository
 	updateAPIURL   = "https://api.github.com/repos/" + updateRepo + "/releases/latest"
 	updateDownBase = "https://github.com/" + updateRepo + "/releases/download"
 )
@@ -51,19 +50,6 @@ type ghRelease struct {
 // guiAssetName 当前平台对应的 GUI 发布包文件名
 func guiAssetName() string {
 	return fmt.Sprintf("npc-gui-%s-%s.zip", runtime.GOOS, runtime.GOARCH)
-}
-
-// compareVersion 比较两个版本号（忽略前导 v）。a<b 返回 -1，a>b 返回 1，相等返回 0
-func compareVersion(a, b string) int {
-	ai, _ := strconv.Atoi(strings.ReplaceAll(strings.TrimPrefix(strings.TrimSpace(a), "v"), ".", ""))
-	bi, _ := strconv.Atoi(strings.ReplaceAll(strings.TrimPrefix(strings.TrimSpace(b), "v"), ".", ""))
-	switch {
-	case ai < bi:
-		return -1
-	case ai > bi:
-		return 1
-	}
-	return 0
 }
 
 // fetchLatestRelease 拉取 GitHub 最新 release 信息
@@ -120,7 +106,7 @@ func (a *App) CheckForUpdate() (*UpdateInfo, error) {
 	return &UpdateInfo{
 		CurrentVersion:  current,
 		LatestVersion:   latest,
-		UpdateAvailable: compareVersion(current, latest) < 0,
+		UpdateAvailable: downloadURL != "" && version.Compare(current, latest) < 0,
 		ReleaseNotes:    rl.Body,
 		PublishedAt:     rl.PublishedAt,
 		DownloadURL:     downloadURL,
@@ -135,7 +121,7 @@ func (a *App) DownloadAndInstallUpdate() error {
 		return err
 	}
 	latest := strings.TrimPrefix(rl.TagName, "v")
-	if compareVersion(version.VERSION, latest) >= 0 {
+	if version.Compare(version.VERSION, latest) >= 0 {
 		return fmt.Errorf("当前已是最新版本 %s，无需更新", version.VERSION)
 	}
 
