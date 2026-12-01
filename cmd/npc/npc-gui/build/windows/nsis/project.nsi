@@ -107,6 +107,28 @@ Section "uninstall"
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
+    # Drop the autostart entry the app wrote under HKCU Run. It is matched by command line instead of
+    # by value name because the name is non-ASCII and this script is not guaranteed to be read as UTF-8.
+    SetRegView 64
+    StrCpy $0 0
+    runvalue_next:
+        EnumRegValue $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" $0
+        StrCmp $1 "" runvalue_done
+        ReadRegStr $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" $1
+        StrCmp $2 '"$INSTDIR\${PRODUCT_EXECUTABLE}" --hidden' runvalue_delete
+        StrCmp $2 '"$INSTDIR\${PRODUCT_EXECUTABLE}"' runvalue_delete
+        StrCmp $2 "$INSTDIR\${PRODUCT_EXECUTABLE}" runvalue_delete
+        IntOp $0 $0 + 1
+        Goto runvalue_next
+    runvalue_delete:
+        ClearErrors
+        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" $1
+        # Deleting shifts later values down, so the index only advances when the delete failed.
+        IfErrors 0 runvalue_next
+        IntOp $0 $0 + 1
+        Goto runvalue_next
+    runvalue_done:
+
     RMDir /r $INSTDIR
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
