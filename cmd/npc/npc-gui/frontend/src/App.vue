@@ -397,6 +397,8 @@ export default {
     const toggleStates = ref({}) // 记录正在切换的客户端，防止快速重复切换
     const logCache = ref({}) // 缓存每个客户端的日志，格式: { clientId: lastSeenLogHash }
     let isLoadingLogs = false // 防止并发加载日志
+    let lastLoadError = ''
+    let messageTimer = null
 
     // Settings
     const startupEnabled = ref(true)
@@ -608,6 +610,7 @@ export default {
 
     // 从直接导入获取 Wails API（使用 let 以便在浏览器中可替换为 mock）
     let GetShortcuts = AppAPI.GetShortcuts
+    let TakeStoreNotice = AppAPI.TakeStoreNotice
     let AddShortcut = AppAPI.AddShortcut
     let AddShortcutFromBase64 = AppAPI.AddShortcutFromBase64
     let RemoveShortcut = AppAPI.RemoveShortcut
@@ -628,6 +631,7 @@ export default {
 
     if (!AppAPI || typeof AppAPI.GetShortcuts !== 'function') {
       console.warn('Wails App API not available — using mock implementations for browser debugging')
+      TakeStoreNotice = async () => ''
       GetShortcuts = async () => {
         return [
           { name: 'MyServer', addr: '127.0.0.1:8024', key: 'alefa114df', tls: false, running: false },
@@ -675,6 +679,11 @@ export default {
       try {
         console.log('Wails API loaded successfully')
         await loadClients()
+        // 配置文件损坏时后端已备份并重置，这里把一次性提示展示给用户
+        if (typeof TakeStoreNotice === 'function') {
+          const notice = await TakeStoreNotice()
+          if (notice) showMessage(notice, 'error', 15000)
+        }
       } catch (error) {
         console.error('Failed to initialize Wails:', error)
         // Fallback: show empty state
@@ -690,10 +699,15 @@ export default {
         }
         const result = await GetShortcuts()
         clients.value = result || []
+        lastLoadError = ''
       } catch (error) {
         console.error('加载客户端失败:', error)
         const errMsg = extractErrorMessage(error)
-        showMessage('加载客户端失败: ' + errMsg, 'error')
+        // The poll repeats every 2 seconds; one toast per distinct failure is enough.
+        if (errMsg !== lastLoadError) {
+          lastLoadError = errMsg
+          showMessage('加载客户端失败: ' + errMsg, 'error')
+        }
       }
     }
 
@@ -873,11 +887,13 @@ export default {
       }
     }
 
-    const showMessage = (text, type = 'info') => {
+    const showMessage = (text, type = 'info', durationMs = 3000) => {
       message.value = { text, type }
-      setTimeout(() => {
+      if (messageTimer) clearTimeout(messageTimer)
+      messageTimer = setTimeout(() => {
         message.value = null
-      }, 3000)
+        messageTimer = null
+      }, durationMs)
     }
 
     const checkForUpdate = async (silent = true) => {

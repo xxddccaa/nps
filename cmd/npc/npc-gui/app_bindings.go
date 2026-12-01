@@ -80,11 +80,11 @@ func defaultLogDir() string {
 func getLogsPath() string {
 	// 尝试从配置中读取用户设置的日志目录
 	if store, err := loadPersistentStore(); err == nil && store.Settings.LogDir != "" {
-		_ = os.MkdirAll(store.Settings.LogDir, 0o755)
+		_ = os.MkdirAll(store.Settings.LogDir, 0o700)
 		return store.Settings.LogDir
 	}
 	logsDir := defaultLogDir()
-	_ = os.MkdirAll(logsDir, 0o755)
+	_ = os.MkdirAll(logsDir, 0o700)
 	return logsDir
 }
 
@@ -182,8 +182,15 @@ func (a *App) GetAppVersion() string {
 	return version.VERSION
 }
 
-func addShortcut(sc ShortClient) {
-	_ = updatePersistentStore(func(store *PersistentStore) error {
+// addShortcut checks for a duplicate and inserts inside one critical section; the client id is
+// addr|key, so two entries with the same pair would share one running client.
+func addShortcut(sc ShortClient) error {
+	return updatePersistentStore(func(store *PersistentStore) error {
+		for _, existing := range store.Shortcuts {
+			if existing.Addr == sc.Addr && existing.Key == sc.Key {
+				return errDuplicateShortcut
+			}
+		}
 		store.Shortcuts = append(store.Shortcuts, sc)
 		return nil
 	})
@@ -195,8 +202,7 @@ func (a *App) AddShortcut(arg string) error {
 	if err := json.Unmarshal([]byte(arg), &sc); err != nil {
 		return err
 	}
-	addShortcut(sc)
-	return nil
+	return addShortcut(sc)
 }
 
 func (a *App) AddShortcutFromBase64(s string) error {
@@ -222,17 +228,12 @@ func (a *App) AddShortcutFromBase64(s string) error {
 	}
 	sc := ShortClient{Name: parts[0], Addr: parts[1], Key: parts[2], TLS: tls}
 
-	// Check if shortcut already exists
-	if store, err := loadPersistentStore(); err == nil {
-		for _, existing := range store.Shortcuts {
-			if existing.Addr == sc.Addr && existing.Key == sc.Key {
-				return errors.New("该客户端已被添加")
-			}
-		}
-	}
+	return addShortcut(sc)
+}
 
-	addShortcut(sc)
-	return nil
+// TakeStoreNotice 返回一次性的存储恢复提示（配置文件损坏并已备份时非空）
+func (a *App) TakeStoreNotice() string {
+	return takeStoreNotice()
 }
 
 func (a *App) GetShortcuts() ([]ShortClient, error) {

@@ -58,6 +58,10 @@ func syncStartupState() {
 		slog.Error("读取设置失败，跳过开机启动同步", "err", err)
 		return
 	}
+	if storeWasRecovered() {
+		slog.Warn("配置文件刚从损坏中恢复，跳过开机启动同步以免覆盖原有选择")
+		return
+	}
 	settings := effectiveSettings(store)
 	if settings.StartupEnabled != startupEnabled() {
 		var applyErr error

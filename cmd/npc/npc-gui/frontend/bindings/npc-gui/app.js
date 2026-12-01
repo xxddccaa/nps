@@ -135,6 +135,14 @@ export function SelectDirectory() {
 }
 
 /**
+ * TakeStoreNotice 返回一次性的存储恢复提示（配置文件损坏并已备份时非空）
+ * @returns {$CancellablePromise<string>}
+ */
+export function TakeStoreNotice() {
+    return $Call.ByID(2253235287);
+}
+
+/**
  * @param {string} name
  * @param {string} addr
  * @param {string} key

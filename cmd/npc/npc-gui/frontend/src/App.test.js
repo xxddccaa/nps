@@ -9,6 +9,7 @@ vi.mock('../bindings/npc-gui/index.js', () => ({
     GetShortcuts: vi.fn().mockResolvedValue([{ name: 'test', addr: 'server', key: 'secret', status: 'stopped', tls: false }]),
     GetGuiSettings: vi.fn().mockResolvedValue({ startupEnabled: false, rememberClientState: false, logDir: '/test/logs', themeMode: 'light' }),
     GetDefaultLogDir: vi.fn().mockResolvedValue('/default/logs'),
+    TakeStoreNotice: vi.fn().mockResolvedValue(''),
     GetAppVersion: vi.fn().mockResolvedValue('test-version'),
     SaveGuiSettings: vi.fn().mockResolvedValue(undefined),
     CheckForUpdate: vi.fn().mockResolvedValue({ updateAvailable: false }),
@@ -90,6 +91,28 @@ describe('App helper integration', () => {
     expect(wrapper.vm.message.text).toBe('保存设置失败: 启用开机启动失败: 注册表被拒绝')
     expect(wrapper.vm.startupEnabled).toBe(false)
     errorSpy.mockRestore()
+  })
+
+  it('shows the one-time notice when the backend recovered a corrupt store', async () => {
+    AppAPI.TakeStoreNotice.mockResolvedValueOnce('客户端配置文件已损坏，原文件已备份为 npc_data.json.corrupt-1')
+    wrapper = mount(App)
+    await flushPromises()
+    expect(wrapper.vm.message).toEqual({ text: '客户端配置文件已损坏，原文件已备份为 npc_data.json.corrupt-1', type: 'error' })
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(wrapper.vm.message).not.toBeNull()
+  })
+
+  it('reports a failing shortcut load once instead of every poll', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    AppAPI.GetShortcuts.mockRejectedValue(new Error('读取客户端配置文件失败: 拒绝访问'))
+    wrapper = mount(App)
+    await flushPromises()
+    expect(wrapper.vm.message.text).toBe('加载客户端失败: 读取客户端配置文件失败: 拒绝访问')
+    wrapper.vm.message = null
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.vm.message).toBeNull()
+    errorSpy.mockRestore()
+    AppAPI.GetShortcuts.mockResolvedValue([{ name: 'test', addr: 'server', key: 'secret', status: 'stopped', tls: false }])
   })
 
   it('forwards trimmed commands using the existing length-only screening', async () => {
