@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -17,6 +18,10 @@ func TestInterruptedUpdateCleansOnlyItsOwnedDirectory(testingContext *testing.T)
 	withUpdateServer(testingContext, func(response http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/repos/xxddccaa/nps/releases/latest" {
 			io.WriteString(response, `{"tag_name":"v0.26.40"}`)
+			return
+		}
+		if strings.HasSuffix(request.URL.Path, "/SHA256SUMS") {
+			io.WriteString(response, checksumLine(clientAssetName(testingContext), archive))
 			return
 		}
 		response.Write(archive[:12])

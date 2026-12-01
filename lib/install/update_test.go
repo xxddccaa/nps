@@ -4,8 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,13 +40,8 @@ func TestUpdateUsesOwnedDirectoryAndPreservesParent(testingContext *testing.T) {
 		testingContext.Fatal(err)
 	}
 	archive := updateArchive(testingContext, "npc", "new")
-	withUpdateServer(testingContext, func(response http.ResponseWriter, request *http.Request) {
-		if request.URL.Path == "/repos/xxddccaa/nps/releases/latest" {
-			io.WriteString(response, `{"tag_name":"v0.26.40"}`)
-		} else {
-			response.Write(archive)
-		}
-	})
+	sums := checksumLine(clientAssetName(testingContext), archive)
+	serveRelease(testingContext, archive, &sums)
 	root, err := downloadAndUnpack("client", parent)
 	if err != nil {
 		testingContext.Fatal(err)
@@ -75,13 +68,8 @@ func TestUpdateRejectsTraversalArchive(testingContext *testing.T) {
 		testingContext.Fatal(err)
 	}
 	archive := updateArchive(testingContext, "../victim", "replaced")
-	withUpdateServer(testingContext, func(response http.ResponseWriter, request *http.Request) {
-		if request.URL.Path == "/repos/xxddccaa/nps/releases/latest" {
-			io.WriteString(response, `{"tag_name":"v0.26.40"}`)
-		} else {
-			response.Write(archive)
-		}
-	})
+	sums := checksumLine(clientAssetName(testingContext), archive)
+	serveRelease(testingContext, archive, &sums)
 	if _, err := downloadAndUnpack("client", root); err == nil {
 		testingContext.Error("traversal archive accepted")
 	}

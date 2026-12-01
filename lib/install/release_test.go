@@ -2,6 +2,7 @@ package install
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"io"
 	"net/http"
@@ -72,17 +73,21 @@ func TestReleaseDownloadFromOwnRepository(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		executable += ".exe"
 	}
+	var packed bytes.Buffer
+	gz := gzip.NewWriter(&packed)
+	tw := tar.NewWriter(gz)
+	tw.WriteHeader(&tar.Header{Name: executable, Mode: 0755, Size: 4})
+	tw.Write([]byte("test"))
+	tw.Close()
+	gz.Close()
 	withUpdateServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/xxddccaa/nps/releases/latest":
 			io.WriteString(w, `{"tag_name":"v0.26.39"}`)
+		case "/xxddccaa/nps/releases/download/v0.26.39/SHA256SUMS":
+			io.WriteString(w, checksumLine(asset, packed.Bytes()))
 		case "/xxddccaa/nps/releases/download/v0.26.39/" + asset:
-			gz := gzip.NewWriter(w)
-			tw := tar.NewWriter(gz)
-			tw.WriteHeader(&tar.Header{Name: executable, Mode: 0755, Size: 4})
-			tw.Write([]byte("test"))
-			tw.Close()
-			gz.Close()
+			w.Write(packed.Bytes())
 		default:
 			t.Errorf("unexpected path: %s", r.URL.Path)
 			http.NotFound(w, r)

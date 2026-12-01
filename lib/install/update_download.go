@@ -2,7 +2,11 @@ package install
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,14 +40,40 @@ func downloadRelease(binary, tag, parent string) (root string, resultError error
 	if err != nil {
 		return "", err
 	}
-	address := fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", version.Repository, url.PathEscape(tag), name)
-	response, err := releaseRequest(address, updateDownloadTimeout)
+	base := fmt.Sprintf("https://github.com/%s/releases/download/%s/", version.Repository, url.PathEscape(tag))
+	expected, err := fetchAssetChecksum(base+"SHA256SUMS", name)
+	if err != nil {
+		return "", err
+	}
+	response, err := releaseRequest(base+name, updateDownloadTimeout)
 	if err != nil {
 		return "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download %s: HTTP %d", name, response.StatusCode)
+	}
+	// The archive is hashed while it lands on disk and only unpacked after the
+	// digest matches, so a tampered package never reaches the extractor.
+	staging, err := os.CreateTemp(parent, "nps-download-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(staging.Name())
+	defer staging.Close()
+	digest := sha256.New()
+	written, err := io.Copy(io.MultiWriter(staging, digest), io.LimitReader(response.Body, maxUpdateBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if written > maxUpdateBytes {
+		return "", fmt.Errorf("download %s exceeds the size limit", name)
+	}
+	if subtle.ConstantTimeCompare(digest.Sum(nil), expected) != 1 {
+		return "", fmt.Errorf("SHA256 mismatch for %s", name)
+	}
+	if _, err := staging.Seek(0, io.SeekStart); err != nil {
+		return "", err
 	}
 	root, err = os.MkdirTemp(parent, "nps-update-*")
 	if err != nil {
@@ -54,10 +84,55 @@ func downloadRelease(binary, tag, parent string) (root string, resultError error
 			os.RemoveAll(root)
 		}
 	}()
-	if err := unpackUpdateArchive(io.LimitReader(response.Body, maxUpdateBytes+1), root); err != nil {
+	if err := unpackUpdateArchive(staging, root); err != nil {
 		return root, err
 	}
 	return root, nil
+}
+
+const maxChecksumListBytes int64 = 1 << 20
+
+func fetchAssetChecksum(address, name string) ([]byte, error) {
+	response, err := releaseRequest(address, updateDownloadTimeout)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("SHA256SUMS unavailable: HTTP %d", response.StatusCode)
+	}
+	return parseChecksumList(response.Body, name)
+}
+
+// parseChecksumList reads sha256sum output and returns the digest recorded for
+// exactly name. Conflicting entries are rejected instead of picking one.
+func parseChecksumList(source io.Reader, name string) ([]byte, error) {
+	contents, err := io.ReadAll(io.LimitReader(source, maxChecksumListBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(contents)) > maxChecksumListBytes {
+		return nil, fmt.Errorf("SHA256SUMS exceeds the size limit")
+	}
+	var found []byte
+	for _, line := range strings.Split(string(contents), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || strings.TrimPrefix(fields[1], "*") != name {
+			continue
+		}
+		digest, err := hex.DecodeString(fields[0])
+		if err != nil || len(digest) != sha256.Size {
+			return nil, fmt.Errorf("invalid SHA256SUMS entry for %s", name)
+		}
+		if found != nil && !bytes.Equal(found, digest) {
+			return nil, fmt.Errorf("conflicting SHA256SUMS entries for %s", name)
+		}
+		found = digest
+	}
+	if found == nil {
+		return nil, fmt.Errorf("SHA256SUMS has no entry for %s", name)
+	}
+	return found, nil
 }
 
 func unpackUpdateArchive(source io.Reader, root string) error {
