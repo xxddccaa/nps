@@ -16,54 +16,95 @@ func GetVersion() string {
 	return "0.26.0"
 }
 
-// Compare orders two dotted versions segment by segment, ignoring a leading "v".
-// It returns -1 if a < b, 1 if a > b and 0 if equal. Missing segments count as 0
-// and a pre-release suffix ("0.27.0-rc1") sorts before the plain release.
-func Compare(a, b string) int {
-	an, apre := splitVersion(a)
-	bn, bpre := splitVersion(b)
-	for i := 0; i < len(an) || i < len(bn); i++ {
-		var x, y int
-		if i < len(an) {
-			x = an[i]
+func Compare(leftVersion, rightVersion string) int {
+	leftNumbers, leftPrerelease := splitVersion(leftVersion)
+	rightNumbers, rightPrerelease := splitVersion(rightVersion)
+	for index := 0; index < len(leftNumbers) || index < len(rightNumbers); index++ {
+		left, right := "0", "0"
+		if index < len(leftNumbers) {
+			left = leftNumbers[index]
 		}
-		if i < len(bn) {
-			y = bn[i]
+		if index < len(rightNumbers) {
+			right = rightNumbers[index]
 		}
-		if x != y {
-			if x < y {
-				return -1
+		if result := compareNumericSegments(left, right); result != 0 {
+			return result
+		}
+	}
+	if leftPrerelease == rightPrerelease {
+		return 0
+	}
+	if leftPrerelease == "" {
+		return 1
+	}
+	if rightPrerelease == "" {
+		return -1
+	}
+	leftParts, rightParts := strings.Split(leftPrerelease, "."), strings.Split(rightPrerelease, ".")
+	for index := 0; index < len(leftParts) && index < len(rightParts); index++ {
+		left, right := leftParts[index], rightParts[index]
+		if left == right {
+			continue
+		}
+		leftNumeric, rightNumeric := numericSegment(left), numericSegment(right)
+		if leftNumeric && rightNumeric {
+			if result := compareNumericSegments(normalizeNumericSegment(left), normalizeNumericSegment(right)); result != 0 {
+				return result
 			}
+			continue
+		}
+		if leftNumeric {
+			return -1
+		}
+		if rightNumeric {
 			return 1
 		}
+		return strings.Compare(left, right)
 	}
-	switch {
-	case apre == bpre:
-		return 0
-	case apre == "":
+	if len(leftParts) < len(rightParts) {
+		return -1
+	}
+	if len(leftParts) > len(rightParts) {
 		return 1
-	case bpre == "":
-		return -1
-	case apre < bpre:
-		return -1
 	}
-	return 1
+	return 0
 }
 
-func splitVersion(v string) (nums []int, pre string) {
-	v = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(v), "v"), "V")
-	if i := strings.IndexAny(v, "-+"); i >= 0 {
-		v, pre = v[:i], v[i+1:]
+func splitVersion(versionString string) (numbers []string, prerelease string) {
+	versionString = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(versionString), "v"), "V")
+	if index := strings.IndexByte(versionString, '+'); index >= 0 {
+		versionString = versionString[:index]
 	}
-	for _, part := range strings.Split(v, ".") {
-		n := 0
-		for _, r := range part {
-			if r < '0' || r > '9' {
-				break
-			}
-			n = n*10 + int(r-'0')
+	if index := strings.IndexByte(versionString, '-'); index >= 0 {
+		versionString, prerelease = versionString[:index], versionString[index+1:]
+	}
+	for _, part := range strings.Split(versionString, ".") {
+		if index := strings.IndexFunc(part, func(character rune) bool { return character < '0' || character > '9' }); index >= 0 {
+			part = part[:index]
 		}
-		nums = append(nums, n)
+		numbers = append(numbers, normalizeNumericSegment(part))
 	}
-	return nums, pre
+	return numbers, prerelease
+}
+
+func normalizeNumericSegment(value string) string {
+	value = strings.TrimLeft(value, "0")
+	if value == "" {
+		return "0"
+	}
+	return value
+}
+
+func numericSegment(value string) bool {
+	return value != "" && strings.IndexFunc(value, func(character rune) bool { return character < '0' || character > '9' }) < 0
+}
+
+func compareNumericSegments(left, right string) int {
+	if len(left) < len(right) {
+		return -1
+	}
+	if len(left) > len(right) {
+		return 1
+	}
+	return strings.Compare(left, right)
 }

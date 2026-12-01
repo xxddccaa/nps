@@ -2,6 +2,23 @@ package version
 
 import "testing"
 
+func TestCompareMetadataNumericPrereleaseAndLargeSegments(testingContext *testing.T) {
+	for _, testCase := range []struct {
+		left, right string
+		expected    int
+	}{
+		{"1.2.3+build.1", "1.2.3", 0}, {"1.2.3-rc.10", "1.2.3-rc.2", 1},
+		{"18446744073709551616.0", "1.0", 1}, {"1.2.3-1", "1.2.3-alpha", -1},
+	} {
+		if actual := Compare(testCase.left, testCase.right); actual != testCase.expected {
+			testingContext.Errorf("Compare(%q,%q)=%d, expected %d", testCase.left, testCase.right, actual, testCase.expected)
+		}
+		if actual := Compare(testCase.right, testCase.left); actual != -testCase.expected {
+			testingContext.Errorf("reverse comparison=%d, expected %d", actual, -testCase.expected)
+		}
+	}
+}
+
 func TestCompare(t *testing.T) {
 	tests := []struct {
 		a, b string
