@@ -127,7 +127,7 @@ func CopyBuffer(dst io.Writer, src io.Reader, flow *file.Flow, task *file.Tunnel
 					flow.Add(int64(nw), int64(nw))
 					// <<20 = 1024 * 1024
 					if flow.FlowLimit > 0 && (flow.FlowLimit<<20) < (flow.ExportFlow+flow.InletFlow) {
-						logs.Error("隧道[%s]流量已经超出", task.Client.VerifyKey)
+						logs.Error("流量已超出限额 %d MB", flow.FlowLimit)
 						break
 					}
 				}
@@ -161,6 +161,8 @@ func copyConnGroup(group interface{}) {
 	if !ok {
 		return
 	}
+	// Deferred so a panic recovered by the pool still releases the paired copy.
+	defer cg.wg.Done()
 
 	var err error
 	err = CopyBuffer(cg.dst, cg.src, cg.flow, cg.task, cg.host, cg.remote)
@@ -173,7 +175,6 @@ func copyConnGroup(group interface{}) {
 	//if conns.flow != nil {
 	//	conns.flow.Add(in, out)
 	//}
-	cg.wg.Done()
 }
 
 type Conns struct {
@@ -199,6 +200,7 @@ func NewConns(c1 io.ReadWriteCloser, c2 net.Conn, flow *file.Flow, wg *sync.Wait
 func copyConns(group interface{}) {
 	//logs.Info("copyConns.........")
 	conns := group.(Conns)
+	defer conns.wg.Done()
 	wg := new(sync.WaitGroup)
 	wg.Add(2)
 	var in, out int64
@@ -211,7 +213,6 @@ func copyConns(group interface{}) {
 	//if conns.flow != nil {
 	//	conns.flow.Add(in, out)
 	//}
-	conns.wg.Done()
 }
 
 var connCopyPool, _ = ants.NewPoolWithFunc(200000, copyConnGroup, ants.WithNonblocking(false))
