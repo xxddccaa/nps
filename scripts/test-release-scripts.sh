@@ -80,6 +80,42 @@ test_build_rejects_unknown_target_before_building() {
   [[ ! -e repo/dist ]] || die "dist/ was created before the target list was validated"
 }
 
+test_gui_archive_contract() {
+  local commit wails_version description metadata setting
+  commit=$(git -C "$root" rev-parse HEAD)
+  wails_version=$(awk '$1=="github.com/wailsapp/wails/v3" {print $2; exit}' "$root/cmd/npc/npc-gui/go.mod")
+  metadata=$(printf '\tdep\tgithub.com/wailsapp/wails/v3\t%s\th1:example\n' "$wails_version"; printf '\tbuild\t%s\n' GOOS=windows GOARCH=amd64 CGO_ENABLED=0 -tags=production "vcs.revision=$commit" vcs.modified=false)
+  go() { printf '%s\n' "$GUI_META"; }
+  file() { printf '%s\n' "$GUI_DESC"; }
+  export -f go file
+  export GUI_META="$metadata" GUI_DESC=''
+  cp "$root/LICENSE" LICENSE
+  printf 'fixture' > npc-gui.exe
+  zip -q gui.zip npc-gui.exe LICENSE || die 'cannot make GUI fixture'
+  local checker=(bash "$root/scripts/verify-gui-archive.sh" amd64 "$PWD/gui.zip")
+  for description in 'PE32+ executable (GUI) x86-64, for MS Windows' 'PE32+ executable for MS Windows 6.01 (GUI), x86-64, 9 sections'; do
+    GUI_DESC=$description run "${checker[@]}"
+    assert_ok
+  done
+  for description in 'PE32 executable (GUI) Intel 80386' 'PE32+ executable for MS Windows 6.01 (console), x86-64'; do
+    GUI_DESC=$description run "${checker[@]}"
+    assert_fails; assert_contains 'expected a PE32+ GUI executable'
+  done
+  GUI_DESC='PE32+ executable (GUI) x86-64, for MS Windows'
+  for setting in GOOS=windows GOARCH=amd64 CGO_ENABLED=0 -tags=production "vcs.revision=$commit" vcs.modified=false; do
+    GUI_META=${metadata/"$setting"/"${setting}wrong"} run "${checker[@]}"
+    assert_fails; assert_contains "missing build setting: $setting"
+  done
+  GUI_META=${metadata/"$wails_version"/"${wails_version}0"} run "${checker[@]}"
+  assert_fails; assert_contains 'wrong or missing Wails dependency'
+  printf 'different' > LICENSE
+  rm gui.zip; zip -q gui.zip npc-gui.exe LICENSE
+  run "${checker[@]}"; assert_fails; assert_contains 'LICENSE differs'
+  cp "$root/LICENSE" LICENSE; touch .hidden
+  rm gui.zip; zip -q gui.zip npc-gui.exe LICENSE .hidden
+  run "${checker[@]}"; assert_fails; assert_contains 'unexpected ZIP entries'; assert_contains '.hidden'
+}
+
 # --- assemble-release.sh -----------------------------------------------------
 
 head_commit() { git -C "$1" rev-parse HEAD; }

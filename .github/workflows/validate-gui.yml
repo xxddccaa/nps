@@ -33,12 +33,6 @@ jobs:
       - run: bash build.assets.sh gui_windows_arm64
       - name: Check GUI archives
         run: |
-          set -euo pipefail
           for arch in amd64 arm64; do
-            dir=$(mktemp -d)
-            unzip -q "dist/npc-gui-windows-$arch.zip" -d "$dir"
-            test "$(ls "$dir" | sort | tr '\n' ' ')" = 'LICENSE npc-gui.exe '
-            go version -m "$dir/npc-gui.exe" | grep -q "GOARCH=$arch\$"
-            # "(GUI)" is the windowsgui subsystem; a console build would show a terminal window.
-            file "$dir/npc-gui.exe" | grep -q 'PE32+ executable (GUI)'
+            bash scripts/verify-gui-archive.sh "$arch" "dist/npc-gui-windows-$arch.zip"
           done

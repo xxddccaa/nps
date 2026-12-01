@@ -48,25 +48,7 @@ for target in "${gui_targets[@]}"; do
   IFS=_ read -r goos arch <<< "$target"
   # The GUI updater downloads exactly this name and expects a single npc-gui.exe entry.
   archive="dist/npc-gui-${goos}-${arch}.zip"
-  test -f "$archive"
-  unzip -tq "$archive"
-  test "$(unzip -Z1 "$archive" | sort)" = "$(printf '%s\n' LICENSE npc-gui.exe | sort)"
-  gui_extract_dir="$verify_dir/gui_$target"
-  mkdir "$gui_extract_dir"
-  unzip -q "$archive" -d "$gui_extract_dir"
-  cmp LICENSE "$gui_extract_dir/LICENSE"
-  metadata=$(go version -m "$gui_extract_dir/npc-gui.exe")
-  grep -q "GOOS=$goos$" <<< "$metadata"
-  grep -q "GOARCH=$arch$" <<< "$metadata"
-  grep -q 'CGO_ENABLED=0$' <<< "$metadata"
-  grep -q -- '-tags=production$' <<< "$metadata"
-  grep -q "github.com/wailsapp/wails/v3[[:space:]]*$wails_version" <<< "$metadata"
-  grep -q "vcs.revision=$commit$" <<< "$metadata"
-  grep -q 'vcs.modified=false$' <<< "$metadata"
-  # "(GUI)" is the PE subsystem set by -H windowsgui; a console build would flash a terminal window.
-  file_description=$(file "$gui_extract_dir/npc-gui.exe")
-  printf '%s\n' "$file_description"
-  grep -q 'PE32+ executable (GUI)' <<< "$file_description"
+  bash scripts/verify-gui-archive.sh "$arch" "$archive"
   ((gui_count+=1))
 done
 test "$count" -eq 34
