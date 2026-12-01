@@ -247,6 +247,25 @@ func (s *TRPClient) handleChan(src net.Conn) {
 		s.logError("get connection info from server error %v", err)
 		return
 	}
+	switch lk.ConnType {
+	case "tcp", "udp", "http", "udp5":
+	default:
+		s.logWarn("unsupported link connection type %q", lk.ConnType)
+		src.Close()
+		return
+	}
+	var remoteAddress *net.TCPAddr
+	if (lk.ProtoVersion == "V1" || lk.ProtoVersion == "V2") && lk.RemoteAddr != "" {
+		host, portText, addressErr := net.SplitHostPort(lk.RemoteAddr)
+		port, portErr := strconv.Atoi(portText)
+		address := net.ParseIP(host)
+		if addressErr != nil || portErr != nil || address == nil || port < 1 || port > 65535 {
+			s.logWarn("invalid PROXY protocol source address %q", lk.RemoteAddr)
+			src.Close()
+			return
+		}
+		remoteAddress = &net.TCPAddr{IP: address, Port: port}
+	}
 	//host for target processing
 	lk.Host = common.FormatAddress(lk.Host)
 	//if Conn type is http, read the request and log
@@ -282,6 +301,7 @@ func (s *TRPClient) handleChan(src net.Conn) {
 	if lk.ConnType == "udp5" {
 		s.logTrace("new %s connection with the goal of %s, remote address:%s", lk.ConnType, lk.Host, lk.RemoteAddr)
 		s.handleUdp(src)
+		return
 	}
 	//connect to target if conn type is tcp or udp
 	if targetConn, err := net.DialTimeout(lk.ConnType, lk.Host, lk.Option.Timeout); err != nil {
@@ -292,13 +312,8 @@ func (s *TRPClient) handleChan(src net.Conn) {
 
 		if lk.ProtoVersion == "V1" || lk.ProtoVersion == "V2" {
 			var addr = targetConn.RemoteAddr()
-			if lk.RemoteAddr != "" {
-				s := strings.Split(lk.RemoteAddr, ":")[1]
-				port, _ := strconv.Atoi(s)
-				addr = &net.TCPAddr{
-					IP:   net.ParseIP(strings.Split(lk.RemoteAddr, ":")[0]),
-					Port: port,
-				}
+			if remoteAddress != nil {
+				addr = remoteAddress
 			}
 
 			var version byte
