@@ -16,6 +16,10 @@ type AuthController struct {
 	beego.Controller
 }
 
+func (s *AuthController) Prepare() {
+	secureSessionCookies(s.Ctx.ResponseWriter.Header())
+}
+
 func (s *AuthController) GetAuthKey() {
 	m := make(map[string]interface{})
 	defer func() {

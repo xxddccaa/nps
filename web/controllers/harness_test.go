@@ -102,6 +102,7 @@ type response struct {
 	Code     int
 	Body     string
 	Location string
+	Header   http.Header
 }
 
 func (r response) JSON(t *testing.T) map[string]interface{} {
@@ -142,7 +143,7 @@ func do(t *testing.T, c *http.Client, method, path string, form url.Values, head
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	return response{Code: resp.StatusCode, Body: string(b), Location: resp.Header.Get("Location")}
+	return response{Code: resp.StatusCode, Body: string(b), Location: resp.Header.Get("Location"), Header: resp.Header.Clone()}
 }
 
 func get(t *testing.T, c *http.Client, path string) response {

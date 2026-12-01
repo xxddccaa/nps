@@ -27,6 +27,7 @@ type BaseController struct {
 
 // 初始化参数
 func (s *BaseController) Prepare() {
+	secureSessionCookies(s.Ctx.ResponseWriter.Header())
 	s.Data["web_base_url"] = beego.AppConfig.String("web_base_url")
 	controllerName, actionName := s.GetControllerAndAction()
 	s.controllerName = strings.ToLower(controllerName[0 : len(controllerName)-10])
@@ -64,6 +65,7 @@ func (s *BaseController) Prepare() {
 		// exists and is enabled (expired clients are disabled by the server).
 		if cl, err := file.GetDb().GetClient(s.GetSession("clientId").(int)); err != nil || !cl.Status {
 			s.DestroySession()
+			secureSessionCookies(s.Ctx.ResponseWriter.Header())
 			s.Redirect(beego.AppConfig.String("web_base_url")+"/login/index", 302)
 			s.StopRun()
 			return

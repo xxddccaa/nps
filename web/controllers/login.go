@@ -22,6 +22,10 @@ type LoginController struct {
 
 var cpt *captcha.Captcha
 
+func (self *LoginController) Prepare() {
+	secureSessionCookies(self.Ctx.ResponseWriter.Header())
+}
+
 const (
 	maxLoginFailures = 10
 	loginLockWindow  = time.Minute
@@ -193,6 +197,7 @@ func (self *LoginController) doLogin(username, password string) bool {
 	}
 	if auth {
 		self.SessionRegenerateID()
+		secureSessionCookies(self.Ctx.ResponseWriter.Header())
 		self.SetSession("auth", true)
 		loginLimit.success(ip)
 		return true
@@ -234,5 +239,6 @@ func (self *LoginController) Register() {
 
 func (self *LoginController) Out() {
 	self.DestroySession()
+	secureSessionCookies(self.Ctx.ResponseWriter.Header())
 	self.Redirect(beego.AppConfig.String("web_base_url")+"/login/index", 302)
 }
