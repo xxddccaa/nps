@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"os"
 	"strconv"
@@ -140,7 +141,7 @@ func (s *Bridge) requestClientLocalAddr(id int, c *conn.Conn) {
 	}
 	if client, err := file.GetDb().GetClient(id); err == nil {
 		client.Lock()
-		client.LocalAddr = localAddr
+		client.LocalAddr = html.EscapeString(localAddr)
 		client.Unlock()
 		logs.Info("clientId %d local addr: %s", id, localAddr)
 	}
@@ -293,7 +294,8 @@ func (s *Bridge) cliProcess(c *conn.Conn) {
 	if flag, err := c.ReadFlag(); err == nil {
 		// 握手完成，交给 typeDeal 做长连接
 		_ = c.SetReadDeadline(time.Time{})
-		s.typeDeal(flag, c, id, string(vs))
+		// The reported version is shown in the admin client list.
+		s.typeDeal(flag, c, id, html.EscapeString(string(vs)))
 	} else {
 		logs.Warn(err, flag)
 		c.Close()

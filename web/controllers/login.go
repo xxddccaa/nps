@@ -3,6 +3,7 @@ package controllers
 import (
 	"github.com/astaxie/beego/cache"
 	"github.com/astaxie/beego/utils/captcha"
+	"html"
 	"math/rand"
 	"net"
 	"strings"
@@ -158,8 +159,8 @@ func (self *LoginController) Register() {
 		t := &file.Client{
 			Status:      true,
 			Cnf:         &file.Config{},
-			WebUserName: self.GetString("username"),
-			WebPassword: self.GetString("password"),
+			WebUserName: html.EscapeString(self.GetString("username")),
+			WebPassword: html.EscapeString(self.GetString("password")),
 			Flow:        &file.Flow{},
 		}
 		if err := file.GetDb().NewClient(t); err != nil {

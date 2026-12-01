@@ -36,3 +36,27 @@ func TestWrongCaptchaDoesNotLogIn(t *testing.T) {
 		t.Fatalf("wrong captcha still opened a session (dashboard %d)", page.Code)
 	}
 }
+
+// Registration stored the raw username, which the admin client list renders
+// as HTML.
+func TestRegisterStoresEscapedUsername(t *testing.T) {
+	on := true
+	withGlobal(t, func(g *file.Glob) { g.AllowUserRegister = &on })
+	name := `<script>x</script>`
+	r := ajax(t, newBrowser(t), "/login/register", url.Values{"username": {name}, "password": {"reg-pass"}})
+	var stored *file.Client
+	file.GetDb().JsonDb.Clients.Range(func(_, v interface{}) bool {
+		if c := v.(*file.Client); c.WebUserName == name || c.WebUserName == "&lt;script&gt;x&lt;/script&gt;" {
+			stored = c
+			return false
+		}
+		return true
+	})
+	if stored == nil {
+		t.Fatalf("registration not stored: %s", r.Body)
+	}
+	t.Cleanup(func() { _ = file.GetDb().DelClient(stored.Id) })
+	if stored.WebUserName == name {
+		t.Fatal("registered username stored unescaped")
+	}
+}

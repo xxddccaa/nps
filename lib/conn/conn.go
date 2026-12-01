@@ -1,6 +1,7 @@
 package conn
 
 import (
+	"html"
 	"bufio"
 	"bytes"
 	"ehang.io/nps/lib/goroutine"
@@ -210,9 +211,19 @@ func (s *Conn) GetHostInfo() (h *file.Host, err error) {
 	if h.Target == nil {
 		h.Target = new(file.Target)
 	}
+	escapeText(&h.Host, &h.Location, &h.Remark, &h.Scheme, &h.HeaderChange, &h.HostChange, &h.Target.TargetStr)
 	h.Flow = new(file.Flow)
 	h.NoStore = true
 	return
+}
+
+// escapeText HTML-escapes fields received from npc: the admin pages render
+// stored values by string concatenation and web input is escaped before it is
+// stored, so data from the bridge must follow the same rule.
+func escapeText(fields ...*string) {
+	for _, f := range fields {
+		*f = html.EscapeString(*f)
+	}
 }
 
 //get task info
@@ -238,6 +249,7 @@ func (s *Conn) GetTaskInfo() (t *file.Tunnel, err error) {
 	if t.Target == nil {
 		t.Target = new(file.Target)
 	}
+	escapeText(&t.Remark, &t.Password, &t.ServerIp, &t.Ports, &t.TargetAddr, &t.LocalPath, &t.StripPre, &t.Target.TargetStr)
 	t.NoStore = true
 	t.Flow = new(file.Flow)
 	return

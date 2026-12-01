@@ -2,6 +2,7 @@ package file
 
 import (
 	"ehang.io/nps/lib/crypt"
+	"html"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,15 +102,16 @@ func IsUserTunnelMode(mode string) bool {
 // set by whoever holds the public vkey. npc reads back exactly 16 bytes of
 // vkey, so the server always issues one of that length.
 func NewConfigModeClient(in *Client) *Client {
+	// Text is HTML-escaped like web input; the admin pages rely on that.
 	c := NewClient(crypt.GetRandomString(16), true, false)
-	c.Remark = in.Remark
-	c.WebUserName = in.WebUserName
-	c.WebPassword = in.WebPassword
+	c.Remark = html.EscapeString(in.Remark)
+	c.WebUserName = html.EscapeString(in.WebUserName)
+	c.WebPassword = html.EscapeString(in.WebPassword)
 	c.RateLimit = in.RateLimit
 	c.MaxConn = in.MaxConn
 	if in.Cnf != nil {
-		c.Cnf.U = in.Cnf.U
-		c.Cnf.P = in.Cnf.P
+		c.Cnf.U = html.EscapeString(in.Cnf.U)
+		c.Cnf.P = html.EscapeString(in.Cnf.P)
 		c.Cnf.Compress = in.Cnf.Compress
 		c.Cnf.Crypt = in.Cnf.Crypt
 	}
