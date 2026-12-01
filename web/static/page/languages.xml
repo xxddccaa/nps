@@ -217,6 +217,10 @@
 		<zh-CN>Proxy Protocol Version</zh-CN>
 		<en-US>Proxy Protocol Version</en-US>
 	</lang>
+	<lang id="info-proxyprotocol">
+		<zh-CN>开启此功能，请确保本地的服务能够支持 Proxy Protocol 协议。</zh-CN>
+		<en-US>Enable this only when the local service supports the Proxy Protocol.</en-US>
+	</lang>
 
 	<lang id="word-copy">
 		<zh-CN>复制</zh-CN>
@@ -314,7 +318,9 @@
 		<zh-CN>主机</zh-CN>
 		<en-US>Host</en-US>
 	</lang>
-	<lang id="word-http">HTTP
+	<lang id="word-http">
+		<zh-CN>HTTP</zh-CN>
+		<en-US>HTTP</en-US>
 	</lang>
 	<lang id="word-httpport">
 		<zh-CN>HTTP 端口</zh-CN>
@@ -324,11 +330,25 @@
 		<zh-CN>HTTPS 证书（或证书路径）</zh-CN>
 		<en-US>HTTPS cert</en-US>
 	</lang>
-	<lang id="word-https">HTTPS
+	<lang id="word-https">
+		<zh-CN>HTTPS</zh-CN>
+		<en-US>HTTPS</en-US>
 	</lang>
 	<lang id="word-httpskey">
 		<zh-CN>HTTPS 密钥（或秘钥路径）</zh-CN>
 		<en-US>HTTPS key</en-US>
+	</lang>
+	<lang id="word-autohttps">
+		<zh-CN>自动 HTTPS（301）</zh-CN>
+		<en-US>Automatic HTTPS (301)</en-US>
+	</lang>
+	<lang id="info-certplaceholder">
+		<zh-CN>请将证书文件拖拽或将内容复制粘贴到此处，证书文件格式为：xxxx_example.com.pem。或者配置证书文件路径。</zh-CN>
+		<en-US>Drop a certificate file or paste its PEM content (xxxx_example.com.pem), or enter its path.</en-US>
+	</lang>
+	<lang id="info-keyplaceholder">
+		<zh-CN>请将私钥文件拖拽或将内容复制粘贴到此处，证书秘钥格式为：xxxx_example.com.key。或者配置秘钥文件路径。</zh-CN>
+		<en-US>Drop a private key file or paste its PEM content (xxxx_example.com.key), or enter its path.</en-US>
 	</lang>
 	<lang id="word-httpsport">
 		<zh-CN>HTTPS 端口</zh-CN>
@@ -338,7 +358,9 @@
 		<zh-CN>唯一标识密钥</zh-CN>
 		<en-US>Unique identification  Key</en-US>
 	</lang>
-	<lang id="word-id">ID
+	<lang id="word-id">
+		<zh-CN>ID</zh-CN>
+		<en-US>ID</en-US>
 	</lang>
 	<lang id="word-inbandwidth">
 		<zh-CN>流入带宽</zh-CN>
@@ -626,10 +648,6 @@
 		<zh-CN>是</zh-CN>
 		<en-US>Yes</en-US>
 	</lang>
-	<lang id="word-">
-	</lang>
-
-
 	<lang id="word-globalparam">
 		<zh-CN>全局参数</zh-CN>
 		<en-US>global Param</en-US>
@@ -942,7 +960,7 @@
 			<zh-CN>停止成功</zh-CN>
 			<en-US>Stop success</en-US>
 		</lang>
-		<lang id="Thenumberoftunnelsexceedsthelimit">
+		<lang id="thenumberoftunnelsexceedsthelimit">
 			<zh-CN>隧道数量超过限制</zh-CN>
 			<en-US>The number of tunnels exceeds the limit</en-US>
 		</lang>
@@ -957,6 +975,54 @@
 		<lang id="webloginusernameduplicatepleasereset">
 			<zh-CN>Web登陆用户名重复，请重新设置</zh-CN>
 			<en-US>Web login username duplicate, please reset</en-US>
+		</lang>
+		<lang id="invalidnumericparameter">
+			<zh-CN>数字参数无效</zh-CN>
+			<en-US>Invalid numeric parameter</en-US>
+		</lang>
+		<lang id="addfail">
+			<zh-CN>添加失败</zh-CN>
+			<en-US>Add failed</en-US>
+		</lang>
+		<lang id="clientidnotfound">
+			<zh-CN>客户端不存在</zh-CN>
+			<en-US>Client not found</en-US>
+		</lang>
+		<lang id="clientisrequired">
+			<zh-CN>请选择客户端</zh-CN>
+			<en-US>Client is required</en-US>
+		</lang>
+		<lang id="hostidnotfound">
+			<zh-CN>域名记录不存在</zh-CN>
+			<en-US>Host not found</en-US>
+		</lang>
+		<lang id="tunnelidnotfound">
+			<zh-CN>隧道不存在</zh-CN>
+			<en-US>Tunnel not found</en-US>
+		</lang>
+		<lang id="anotherrecordwiththesamedomainisalreadyenabledpleasestopitfirst">
+			<zh-CN>同一域名已有启用记录，请先停止</zh-CN>
+			<en-US>Another record with the same domain is already enabled; stop it first</en-US>
+		</lang>
+		<lang id="certificateandkeymustbepastedaspemcontent">
+			<zh-CN>证书和密钥必须粘贴为 PEM 内容</zh-CN>
+			<en-US>Certificate and key must be pasted as PEM content</en-US>
+		</lang>
+		<lang id="thehostisusedbyanotherclient">
+			<zh-CN>该域名正被其他客户端使用</zh-CN>
+			<en-US>The host is used by another client</en-US>
+		</lang>
+		<lang id="copysuccess">
+			<zh-CN>复制成功</zh-CN>
+			<en-US>Copied</en-US>
+		</lang>
+		<lang id="copyfailed">
+			<zh-CN>复制失败</zh-CN>
+			<en-US>Copy failed</en-US>
+		</lang>
+		<lang id="notice">
+			<zh-CN>提示</zh-CN>
+			<en-US>Notice</en-US>
 		</lang>
 	</reply>
 

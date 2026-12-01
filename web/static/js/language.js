@@ -131,6 +131,7 @@
 				charts[key].setOption(chartdatas[key], true);
 			}
 		}
+		if (dom == '' && typeof npsApplyFlatpickrLocale === 'function') npsApplyFlatpickrLocale();
 	}
 
 })(jQuery);
@@ -174,6 +175,24 @@ function langreply(langstr) {
     if ($.type(langobj) == 'undefined') return langstr
     langobj = (langobj[languages['current']] || langobj[languages['default']] || langstr);
     return langobj
+}
+
+function npsCurrentLanguage() {
+    var current = languages && languages.current;
+    if (!current) current = $('#languagemenu').attr('lang');
+    return current || 'en-US';
+}
+
+function npsFlatpickrLocale() {
+    return npsCurrentLanguage().toLowerCase().indexOf('zh') === 0 ? 'zh' : 'default';
+}
+
+function npsApplyFlatpickrLocale() {
+    if (typeof flatpickr === 'undefined') return;
+    var locale = npsFlatpickrLocale();
+    $('.flatpickr-expire').each(function () {
+        if (this._flatpickr) this._flatpickr.set('locale', locale);
+    });
 }
 
 function validateRequiredFields(formSelector) {
