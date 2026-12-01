@@ -2,6 +2,7 @@ package rate
 
 import (
 	"context"
+	"encoding/json"
 	"sync/atomic"
 	"time"
 
@@ -31,12 +32,24 @@ func (s *Rate) Start() {
 		for {
 			select {
 			case <-ticker.C:
-				s.NowRate = atomic.SwapInt64(&s.consumed, 0)
+				atomic.StoreInt64(&s.NowRate, atomic.SwapInt64(&s.consumed, 0))
 			case <-s.stopChan:
 				return
 			}
 		}
 	}()
+}
+
+// Current returns the bytes consumed during the last second.
+func (s *Rate) Current() int64 {
+	return atomic.LoadInt64(&s.NowRate)
+}
+
+// MarshalJSON keeps the {"NowRate": n} shape used by clients.json and the web
+// list while reading the counter atomically, because the ticker goroutine
+// rewrites it concurrently.
+func (s *Rate) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct{ NowRate int64 }{s.Current()})
 }
 
 func (s *Rate) Stop() {
