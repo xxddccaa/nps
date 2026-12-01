@@ -3,6 +3,7 @@ package controllers
 import (
 	"html"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -251,6 +252,18 @@ func (s *BaseController) SetType(name string) {
 }
 
 func (s *BaseController) CheckUserAuth() {
+	// Global settings and the dashboard expose and control the whole server.
+	if s.controllerName == "global" {
+		// Output.SetStatus alone is lost when StopRun aborts before a body is written.
+		s.Ctx.ResponseWriter.WriteHeader(http.StatusForbidden)
+		s.StopRun()
+		return
+	}
+	if s.controllerName == "index" && (s.actionName == "index" || s.actionName == "checkupdate") {
+		s.Redirect(beego.AppConfig.String("web_base_url")+"/client/list", 302)
+		s.StopRun()
+		return
+	}
 	if s.controllerName == "client" {
 		if s.actionName == "add" {
 			s.StopRun()
