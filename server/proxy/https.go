@@ -1,10 +1,13 @@
 package proxy
 
 import (
+	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 
@@ -19,9 +22,16 @@ import (
 
 type HttpsServer struct {
 	httpServer
-	listener         net.Listener
-	httpsListenerMap sync.Map
-	hostIdCertMap    sync.Map
+	listener net.Listener
+	// hostListeners maps a host id to its *hostTLS. Each host gets its own
+	// TLS server, so deleting one host never stops another sharing its cert.
+	hostListeners sync.Map
+	certMu        sync.Mutex
+}
+
+type hostTLS struct {
+	cert, key string
+	l         *HttpsListener
 }
 
 func NewHttpsServer(l net.Listener, bridge NetBridge, useCache bool, cacheLen int) *HttpsServer {
@@ -67,13 +77,13 @@ func (https *HttpsServer) Start() error {
 						return
 					}
 
-					cert, err := common.ReadAllFromFile(host.CertFilePath)
+					cert, err := readCertFile(host.CertFilePath)
 					if err != nil {
 						c.Close()
 						logs.Error("加载证书失败", err)
 						return
 					}
-					key, err := common.ReadAllFromFile(host.KeyFilePath)
+					key, err := readCertFile(host.KeyFilePath)
 					if err != nil {
 						c.Close()
 						logs.Error("加载证书秘钥失败", err)
@@ -174,65 +184,77 @@ func getFallbackServerName() string {
 	return serverName
 }
 
-func (https *HttpsServer) cert(host *file.Host, c net.Conn, rb []byte, certFileUrl string, keyFileUrl string) {
-	var l *HttpsListener
-	i := 0
-	https.hostIdCertMap.Range(func(key, value interface{}) bool {
-		i++
-		// 如果host Id 不存在，则删除map
-		if id, ok := key.(int); ok {
-			var err error
-			_, err = file.GetDb().GetHostById(id)
-			if err != nil {
-				// 说明这个host已经不存了，需要释放Listener
-				logs.Error(err)
-				if oldL, ok := https.httpsListenerMap.Load(value); ok {
-					err := oldL.(*HttpsListener).Close()
-					if err != nil {
-						logs.Error(err)
-					}
-					https.httpsListenerMap.Delete(value)
-					https.hostIdCertMap.Delete(key)
-					logs.Debug("Listener 已释放")
-				}
-			}
+func (https *HttpsServer) cert(host *file.Host, c net.Conn, rb []byte, certPEM string, keyPEM string) {
+	https.releaseDeletedHosts()
+	l, err := https.hostListener(host.Id, certPEM, keyPEM)
+	if err != nil {
+		logs.Error("host %d certificate error: %v", host.Id, err)
+		c.Close()
+		return
+	}
+	acceptConn := conn.NewConn(c)
+	acceptConn.Rb = rb
+	if !l.deliver(acceptConn) {
+		c.Close()
+	}
+}
+
+// releaseDeletedHosts stops the TLS servers of hosts that no longer exist.
+func (https *HttpsServer) releaseDeletedHosts() {
+	https.hostListeners.Range(func(key, value interface{}) bool {
+		if _, err := file.GetDb().GetHostById(key.(int)); err != nil {
+			value.(*hostTLS).l.Close()
+			https.hostListeners.Delete(key)
 		}
 		return true
 	})
+}
 
-	logs.Debug("当前 Listener 连接数量", i)
-
-	if cert, ok := https.hostIdCertMap.Load(host.Id); ok {
-		if cert == certFileUrl {
-			// 证书已经存在，直接加载
-			if v, ok := https.httpsListenerMap.Load(certFileUrl); ok {
-				l = v.(*HttpsListener)
-			}
-		} else {
-			// 证书修改过，重新加载证书
-			l = NewHttpsListener(https.listener)
-			https.NewHttps(l, certFileUrl, keyFileUrl)
-			if oldL, ok := https.httpsListenerMap.Load(cert); ok {
-				err := oldL.(*HttpsListener).Close()
-				if err != nil {
-					logs.Error(err)
-				}
-				https.httpsListenerMap.Delete(cert)
-			}
-			https.httpsListenerMap.Store(certFileUrl, l)
-			https.hostIdCertMap.Store(host.Id, certFileUrl)
+// hostListener returns the running TLS server for a host, starting a new one
+// when the certificate changed. The pair is validated first: a server that
+// fails to start would leave connections waiting on it forever.
+func (https *HttpsServer) hostListener(id int, certPEM, keyPEM string) (*HttpsListener, error) {
+	https.certMu.Lock()
+	defer https.certMu.Unlock()
+	var old *HttpsListener
+	if v, ok := https.hostListeners.Load(id); ok {
+		ht := v.(*hostTLS)
+		if ht.cert == certPEM && ht.key == keyPEM && !ht.l.closed() {
+			return ht.l, nil
 		}
-	} else {
-		// 第一次加载证书
-		l = NewHttpsListener(https.listener)
-		https.NewHttps(l, certFileUrl, keyFileUrl)
-		https.httpsListenerMap.Store(certFileUrl, l)
-		https.hostIdCertMap.Store(host.Id, certFileUrl)
+		old = ht.l
 	}
+	if _, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM)); err != nil {
+		return nil, err
+	}
+	l := NewHttpsListener(https.listener)
+	https.NewHttps(l, certPEM, keyPEM)
+	https.hostListeners.Store(id, &hostTLS{cert: certPEM, key: keyPEM, l: l})
+	if old != nil {
+		old.Close()
+	}
+	return l, nil
+}
 
-	acceptConn := conn.NewConn(c)
-	acceptConn.Rb = rb
-	l.acceptConn <- acceptConn
+// maxCertFileSize bounds certificate files read from the server's disk.
+const maxCertFileSize = 1 << 20
+
+// readCertFile reads a certificate or key stored as a path; only small regular
+// files qualify, so a path such as /dev/zero cannot exhaust memory.
+func readCertFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxCertFileSize {
+		return nil, fmt.Errorf("%s is not a certificate file", path)
+	}
+	return io.ReadAll(io.LimitReader(f, maxCertFileSize))
 }
 
 // handle the https which is just proxy to other client
@@ -268,11 +290,11 @@ func (https *HttpsServer) Close() error {
 }
 
 // new https server by cert and key file
-func (https *HttpsServer) NewHttps(l net.Listener, certFile string, keyFile string) {
+func (https *HttpsServer) NewHttps(l *HttpsListener, certFile string, keyFile string) {
 	go func() {
-		//logs.Error(https.NewServer(0, "https").ServeTLS(l, certFile, keyFile))
+		// Once the server stops, pending and later hand-offs must fail fast.
+		defer l.Close()
 		logs.Error(https.NewServerWithTls(0, "https", l, certFile, keyFile))
-
 	}()
 }
 
@@ -308,24 +330,51 @@ func (https *HttpsServer) handleHttps(c net.Conn) {
 type HttpsListener struct {
 	acceptConn     chan *conn.Conn
 	parentListener net.Listener
+	stop           chan struct{}
+	stopOnce       sync.Once
 }
 
 // https listener
 func NewHttpsListener(l net.Listener) *HttpsListener {
-	return &HttpsListener{parentListener: l, acceptConn: make(chan *conn.Conn)}
+	return &HttpsListener{parentListener: l, acceptConn: make(chan *conn.Conn), stop: make(chan struct{})}
 }
 
 // accept
 func (httpsListener *HttpsListener) Accept() (net.Conn, error) {
-	httpsConn := <-httpsListener.acceptConn
-	if httpsConn == nil {
-		return nil, errors.New("get connection error")
+	select {
+	case httpsConn := <-httpsListener.acceptConn:
+		if httpsConn == nil {
+			return nil, errors.New("get connection error")
+		}
+		return httpsConn, nil
+	case <-httpsListener.stop:
+		return nil, net.ErrClosed
 	}
-	return httpsConn, nil
 }
 
-// close
+// deliver hands a connection to the TLS server; it fails once that server
+// has stopped instead of blocking forever.
+func (httpsListener *HttpsListener) deliver(c *conn.Conn) bool {
+	select {
+	case httpsListener.acceptConn <- c:
+		return true
+	case <-httpsListener.stop:
+		return false
+	}
+}
+
+func (httpsListener *HttpsListener) closed() bool {
+	select {
+	case <-httpsListener.stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// close stops the TLS server serving this listener; the parent stays open.
 func (httpsListener *HttpsListener) Close() error {
+	httpsListener.stopOnce.Do(func() { close(httpsListener.stop) })
 	return nil
 }
 

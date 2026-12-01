@@ -143,6 +143,20 @@ func (s *BaseController) localProxyParam(current bool) bool {
 	return s.GetBoolNoErr("local_proxy")
 }
 
+// certParamsAllowed rejects certificate paths from client users: a path is
+// read from the server's disk, so only PEM content may be pasted by them.
+func (s *BaseController) certParamsAllowed() bool {
+	if s.isAdmin() {
+		return true
+	}
+	for _, k := range []string{"cert_file_path", "key_file_path"} {
+		if v := strings.TrimSpace(s.GetString(k)); v != "" && !strings.Contains(v, "-----BEGIN") {
+			return false
+		}
+	}
+	return true
+}
+
 // getEscapeString
 func (s *BaseController) getEscapeString(key string) string {
 	return html.EscapeString(s.GetString(key))

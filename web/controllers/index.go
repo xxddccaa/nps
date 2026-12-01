@@ -431,6 +431,10 @@ func (s *IndexController) AddHost() {
 			return
 		}
 		h.Client = client
+		if !s.certParamsAllowed() {
+			s.AjaxErr("certificate and key must be pasted as PEM content")
+			return
+		}
 		// The admin may split one domain between clients by path; client
 		// users must not overlap another client's domains.
 		if !s.isAdmin() && file.GetDb().HostConflictsWithOtherClient(h) {
@@ -493,6 +497,10 @@ func (s *IndexController) EditHost() {
 			}
 			if !s.isAdmin() && file.GetDb().HostConflictsWithOtherClient(&file.Host{Id: h.Id, Host: host, Client: client}) {
 				s.AjaxErr("the host is used by another client")
+				return
+			}
+			if !s.certParamsAllowed() {
+				s.AjaxErr("certificate and key must be pasted as PEM content")
 				return
 			}
 			h.Client = client

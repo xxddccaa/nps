@@ -657,8 +657,10 @@ loop:
 			if h.Location == "" {
 				h.Location = "/"
 			}
-			// npc config files cannot request server-side dialling.
+			// npc config files cannot request server-side dialling, and a
+			// certificate path would be read from the server's disk.
 			h.Target.LocalProxy = false
+			h.CertFilePath, h.KeyFilePath = "", ""
 			if !client.HasHost(h) {
 				if file.GetDb().IsHostExist(h) || reachedTunnelLimit(client) || file.GetDb().HostConflictsWithOtherClient(h) {
 					fail = true

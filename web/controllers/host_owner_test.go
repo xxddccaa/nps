@@ -68,3 +68,21 @@ func TestAdminMayShareAHostBetweenClients(t *testing.T) {
 		return true
 	})
 }
+
+// A certificate given as a path is read from the server's disk; only the
+// admin may point at server files.
+func TestClientUserCannotUseServerCertificatePaths(t *testing.T) {
+	cl := newClient(t, "host-cert-1", "host-cert-user", "host-cert-pass")
+	c := login(t, "host-cert-user", "host-cert-pass")
+	r := ajax(t, c, "/index/addhost", url.Values{
+		"host": {"certpath.owner.test"}, "location": {"/"}, "scheme": {"https"}, "target": {"127.0.0.1:81"},
+		"client_id": {strconv.Itoa(cl.Id)}, "cert_file_path": {"/etc/passwd"}, "key_file_path": {"/etc/passwd"},
+	})
+	if h := hostByName("certpath.owner.test"); h != nil {
+		_ = file.GetDb().DelHost(h.Id)
+		t.Fatalf("client user stored certificate paths: %s", r.Body)
+	}
+	if r.Status(t) != 0 {
+		t.Fatalf("unexpected success: %s", r.Body)
+	}
+}

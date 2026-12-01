@@ -203,3 +203,17 @@ func TestConfigChannelCannotTakeOverAnotherClientsHost(t *testing.T) {
 	npc.send(common.NEW_HOST, &file.Host{Host: "*.cfg-owner.test", Location: "/login", Target: &file.Target{TargetStr: "127.0.0.1:81"}})
 	npc.mustReply(false)
 }
+
+func TestConfigChannelDropsCertificatePaths(t *testing.T) {
+	tb := newTestBridge(t)
+	owner := newDbClient(t, "cfg-cert-path", true)
+	npc := tb.startConfig(t, false, owner)
+	npc.send(common.NEW_HOST, &file.Host{Host: "cert.cfg-path.test", CertFilePath: "/dev/zero", KeyFilePath: "/dev/zero", Target: &file.Target{TargetStr: "127.0.0.1:80"}})
+	npc.mustReply(true)
+	file.GetDb().JsonDb.Hosts.Range(func(_, v interface{}) bool {
+		if h := v.(*file.Host); h.Host == "cert.cfg-path.test" && (h.CertFilePath != "" || h.KeyFilePath != "") {
+			t.Errorf("config host kept certificate paths %q %q", h.CertFilePath, h.KeyFilePath)
+		}
+		return true
+	})
+}
