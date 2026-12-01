@@ -256,6 +256,100 @@ test_assemble_leaves_dist_empty_when_a_check_fails() {
   [[ ! -e repo/dist ]] || [[ -z $(ls repo/dist) ]] || die "a failed assembly left partial files in dist/"
 }
 
+# --- check-release-source.sh -------------------------------------------------
+
+# commit_all <repo> <message>: commit whatever the test changed.
+commit_all() {
+  git -C "$1" add -A
+  git -C "$1" -c user.name=t -c user.email=t@example.test commit -q -m "$2"
+}
+
+# make_origin_main <repo>: pretend the current commit is what origin/main points at.
+make_origin_main() {
+  git -C "$1" update-ref refs/remotes/origin/main HEAD
+}
+
+test_check_source_accepts_the_matching_tag_on_main() {
+  make_repo repo
+  make_origin_main repo
+  run bash repo/scripts/check-release-source.sh "v$version"
+  assert_ok
+}
+
+test_check_source_without_a_tag_skips_the_main_check() {
+  # Build-only runs (pull requests, manual validation) are not releases and may be off main.
+  make_repo repo
+  printf y > repo/extra.txt
+  commit_all repo side
+  run bash repo/scripts/check-release-source.sh
+  assert_ok
+}
+
+test_check_source_rejects_a_tag_that_differs_from_the_code_version() {
+  make_repo repo
+  make_origin_main repo
+  run bash repo/scripts/check-release-source.sh "v1.2.3"
+  assert_fails
+  assert_contains "v1.2.3"
+  assert_contains "v$version"
+}
+
+test_check_source_rejects_a_tag_without_the_v_prefix() {
+  make_repo repo
+  make_origin_main repo
+  run bash repo/scripts/check-release-source.sh "$version"
+  assert_fails
+}
+
+test_check_source_rejects_stale_release_notes() {
+  make_repo repo
+  printf '# v0.0.1\n' > repo/RELEASE_NOTES.md
+  commit_all repo notes
+  make_origin_main repo
+  run bash repo/scripts/check-release-source.sh "v$version"
+  assert_fails
+  assert_contains "RELEASE_NOTES.md"
+}
+
+test_check_source_rejects_a_commit_that_is_not_on_main() {
+  make_repo repo
+  make_origin_main repo
+  printf y > repo/extra.txt
+  commit_all repo side
+  run bash repo/scripts/check-release-source.sh "v$version"
+  assert_fails
+  assert_contains "origin/main"
+}
+
+test_check_source_rejects_an_uncommitted_tree() {
+  make_repo repo
+  make_origin_main repo
+  printf y > repo/dirty.txt
+  run bash repo/scripts/check-release-source.sh "v$version"
+  assert_fails
+  assert_contains "uncommitted"
+}
+
+test_check_source_rejects_a_tag_that_already_names_another_commit() {
+  make_repo repo
+  git -C repo tag "v$version"
+  printf y > repo/extra.txt
+  commit_all repo later
+  make_origin_main repo
+  run bash repo/scripts/check-release-source.sh "v$version"
+  assert_fails
+  assert_contains "already exists"
+}
+
+test_check_source_accepts_a_tag_already_on_this_commit() {
+  # A re-run after a partial failure must not be blocked by its own earlier tag.
+  make_repo repo
+  git -C repo tag "v$version"
+  make_origin_main repo
+  run bash repo/scripts/check-release-source.sh "v$version"
+  assert_ok
+}
+
 # --- runner ------------------------------------------------------------------
 
 tests=$(declare -F | awk '{print $3}' | grep '^test_' || true)
