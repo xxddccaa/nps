@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -313,5 +314,15 @@ func TestRemoveUpdateBackupRetriesWhileLocked(testHandle *testing.T) {
 	}
 	if _, err := os.Stat(backup); !os.IsNotExist(err) {
 		testHandle.Fatalf("backup still present: %v", err)
+	}
+}
+
+func TestGUIAssetNameMatchesReleaseScript(testHandle *testing.T) {
+	// The release packaging script publishes exactly this name; renaming either side breaks updates.
+	if got := guiAssetNameFor("windows", "amd64"); got != "npc-gui-windows-amd64.zip" {
+		testHandle.Fatalf("Windows asset name = %q", got)
+	}
+	if got := guiAssetName(); got != guiAssetNameFor(runtime.GOOS, runtime.GOARCH) {
+		testHandle.Fatalf("running platform asset name = %q", got)
 	}
 }

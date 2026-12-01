@@ -56,7 +56,11 @@ type ghRelease struct {
 
 // guiAssetName 当前平台对应的 GUI 发布包文件名
 func guiAssetName() string {
-	return fmt.Sprintf("npc-gui-%s-%s.zip", runtime.GOOS, runtime.GOARCH)
+	return guiAssetNameFor(runtime.GOOS, runtime.GOARCH)
+}
+
+func guiAssetNameFor(goos, goarch string) string {
+	return fmt.Sprintf("npc-gui-%s-%s.zip", goos, goarch)
 }
 
 // fetchLatestRelease 拉取 GitHub 最新 release 信息
