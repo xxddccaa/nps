@@ -214,6 +214,10 @@
 		<en-US>Proxy Protocol Version</en-US>
 	</lang>
 
+	<lang id="word-copy">
+		<zh-CN>复制</zh-CN>
+		<en-US>Copy</en-US>
+	</lang>
 	<lang id="word-quicklycommand">
 		<zh-CN>快捷启动命令</zh-CN>
 		<en-US>Quickly command</en-US>
