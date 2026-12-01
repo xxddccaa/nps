@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -506,50 +507,50 @@ func (s *DbUtils) GetHostById(id int) (h *Host, err error) {
 }
 
 // get key by host from x
+// hostMatch reports whether pattern (an exact host, "*.suffix" or the "*"
+// catch-all) matches host, and how specific the match is: exact hosts beat any
+// wildcard and longer wildcard suffixes beat shorter ones.
+func hostMatch(pattern, host string) (bool, int) {
+	switch {
+	case pattern == host:
+		return true, math.MaxInt32
+	case pattern == "*":
+		return true, 0
+	case strings.HasPrefix(pattern, "*."):
+		suffix := pattern[1:]
+		return strings.HasSuffix(host, suffix) && len(host) > len(suffix), len(suffix)
+	case strings.Contains(pattern, "*"):
+		// Other wildcard shapes keep the historical substring match, ranked last.
+		return strings.Contains(host, strings.Replace(pattern, "*", "", -1)), 1
+	}
+	return false, 0
+}
+
+// GetInfoByHost routes a request: hosts whose location prefixes the request
+// URI compete on host specificity first, then on location length, so a
+// wildcard with a long location cannot capture paths of an exact host.
 func (s *DbUtils) GetInfoByHost(host string, r *http.Request) (h *Host, err error) {
-	var hosts []*Host
-	//Handling Ported Access
 	host = common.GetIpByAddr(host)
+	bestSpec, bestLoc := -1, -1
 	s.JsonDb.Hosts.Range(func(key, value interface{}) bool {
 		v := value.(*Host)
-		if v.IsClose {
+		if v.IsClose || (v.Scheme != "all" && v.Scheme != r.URL.Scheme) {
 			return true
 		}
-		//Remove http(s) http(s)://a.proxy.com
-		//*.proxy.com *.a.proxy.com  Do some pan-parsing
-		if v.Scheme != "all" && v.Scheme != r.URL.Scheme {
+		ok, spec := hostMatch(v.Host, host)
+		if !ok {
 			return true
 		}
-		tmpHost := v.Host
-		if strings.Contains(tmpHost, "*") {
-			tmpHost = strings.Replace(tmpHost, "*", "", -1)
-			if strings.Contains(host, tmpHost) {
-				hosts = append(hosts, v)
-			}
-		} else if v.Host == host {
-			hosts = append(hosts, v)
+		loc := normalizeHostLocation(v.Location)
+		// "*" means SNI-based HTTPS lookup where the URI is unknown.
+		if r.RequestURI != "*" && !strings.HasPrefix(r.RequestURI, loc) {
+			return true
+		}
+		if spec > bestSpec || (spec == bestSpec && len(loc) > bestLoc) {
+			h, bestSpec, bestLoc = v, spec, len(loc)
 		}
 		return true
 	})
-
-	for _, v := range hosts {
-		//If not set, default matches all
-		if v.Location == "" {
-			v.Location = "/"
-		}
-		// "*" means SNI-based HTTPS lookup where actual URI is unknown, skip location filter
-		if r.RequestURI == "*" {
-			if h == nil || (len(v.Location) > len(h.Location)) {
-				h = v
-			}
-			continue
-		}
-		if strings.Index(r.RequestURI, v.Location) == 0 {
-			if h == nil || (len(v.Location) > len(h.Location)) {
-				h = v
-			}
-		}
-	}
 	if h != nil {
 		return
 	}
