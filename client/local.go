@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,18 +66,41 @@ func CloseLocalServer() {
 }
 
 func startLocalFileServer(config *config.CommonConfig, t *file.Tunnel, vkey string) {
+	handler, err := newLocalFileHandler(t.LocalPath, t.StripPre)
+	if err != nil {
+		logs.Error("invalid local file server: %v", err)
+		return
+	}
 	remoteConn, err := NewConn(config.Tp, vkey, config.Server, common.WORK_FILE, config.ProxyUrl)
 	if err != nil {
 		logs.Error("Local connection server failed ", err.Error())
 		return
 	}
 	srv := &http.Server{
-		Handler: http.StripPrefix(t.StripPre, http.FileServer(http.Dir(t.LocalPath))),
+		Handler: handler,
 	}
 	logs.Info("start local file system, local path %s, strip prefix %s ,remote port %s ", t.LocalPath, t.StripPre, t.Ports)
 	fileServer = append(fileServer, srv)
 	listener := nps_mux.NewMux(remoteConn.Conn, common.CONN_TCP, config.DisconnectTime)
 	logs.Error(srv.Serve(listener))
+}
+
+func newLocalFileHandler(root, stripPrefix string) (http.Handler, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, errors.New("local_path must not be empty")
+	}
+	absolutePath, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(absolutePath)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("local_path must be a directory, not a symbolic link")
+	}
+	return http.StripPrefix(stripPrefix, http.FileServer(publicFileSystem{path: absolutePath})), nil
 }
 
 func StartLocalServer(l *config.LocalServer, config *config.CommonConfig) error {
