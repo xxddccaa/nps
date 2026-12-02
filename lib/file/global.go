@@ -93,7 +93,11 @@ func stringPtr(value string) *string {
 
 // MigrateGlobalFromAppConfig 在启动时把 nps.conf 中可热更新的参数补齐到 global.json。
 // 只填充仍未初始化的字段：已经通过 Web 页面保存过的值不会被 nps.conf 覆盖。
-func (s *DbUtils) MigrateGlobalFromAppConfig() {
+// global.json 存在但无法解析时返回错误且不写文件，由调用方终止启动。
+func (s *DbUtils) MigrateGlobalFromAppConfig() error {
+	if s.JsonDb.GlobalLoadErr != nil {
+		return s.JsonDb.GlobalLoadErr
+	}
 	global := s.GetGlobal()
 	if global == nil {
 		global = new(Glob)
@@ -167,4 +171,5 @@ func (s *DbUtils) MigrateGlobalFromAppConfig() {
 	if changed {
 		_ = s.SaveGlobal(global)
 	}
+	return nil
 }

@@ -82,7 +82,9 @@ func main() {
 
 	// 首次启动/升级时，把 nps.conf 中可热更新的参数迁移到 global.json。
 	// 已通过 Web 全局参数页面保存过的值不会被覆盖。
-	file.GetDb().MigrateGlobalFromAppConfig()
+	if err := file.GetDb().MigrateGlobalFromAppConfig(); err != nil {
+		log.Fatalln(err)
+	}
 
 	common.InitPProfFromFile()
 	if level = beego.AppConfig.String("log_level"); level == "" {

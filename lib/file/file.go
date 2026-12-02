@@ -40,6 +40,7 @@ type JsonDb struct {
 	HostFilePath     string //host file path
 	ClientFilePath   string //client file path
 	GlobalFilePath   string //global file path
+	GlobalLoadErr    error  //set when global file exists but cannot be parsed
 }
 
 func (s *JsonDb) LoadTaskFromJsonFile() {
@@ -117,10 +118,18 @@ func (s *JsonDb) LoadHostFromJsonFile() {
 	})
 }
 
+// LoadGlobalFromJsonFile leaves GlobalLoadErr set when the file exists but is
+// not a JSON object, so that nothing overwrites the only copy of the settings.
 func (s *JsonDb) LoadGlobalFromJsonFile() {
+	s.GlobalLoadErr = nil
 	loadSyncMapFromFileWithSingleJson(s.GlobalFilePath, func(v string) {
 		post := new(Glob)
-		if json.Unmarshal([]byte(v), &post) != nil {
+		if err := json.Unmarshal([]byte(v), &post); err != nil {
+			s.GlobalLoadErr = fmt.Errorf("global settings file %s is corrupt: %v; fix or remove it and restart, it was left untouched", s.GlobalFilePath, err)
+			return
+		}
+		if post == nil {
+			s.GlobalLoadErr = fmt.Errorf("global settings file %s is corrupt: content is JSON null; fix or remove it and restart, it was left untouched", s.GlobalFilePath)
 			return
 		}
 		s.Global = post
@@ -163,6 +172,10 @@ func (s *JsonDb) StoreClientsToJsonFile() {
 var globalLock sync.Mutex
 
 func (s *JsonDb) StoreGlobalToJsonFile() {
+	if s.GlobalLoadErr != nil {
+		logs.Error("store global to file: refusing to overwrite %s: %v", s.GlobalFilePath, s.GlobalLoadErr)
+		return
+	}
 	globalLock.Lock()
 	storeGlobalToFile(s.Global, s.GlobalFilePath)
 	globalLock.Unlock()

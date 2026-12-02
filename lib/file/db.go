@@ -131,6 +131,9 @@ func (s *DbUtils) UpdateTask(t *Tunnel) error {
 }
 
 func (s *DbUtils) SaveGlobal(t *Glob) error {
+	if s.JsonDb.GlobalLoadErr != nil {
+		return s.JsonDb.GlobalLoadErr
+	}
 	s.JsonDb.Global = t
 	s.JsonDb.StoreGlobalToJsonFile()
 	return nil
