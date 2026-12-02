@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net"
 	"testing"
 
 	"ehang.io/nps/lib/file"
@@ -24,17 +23,7 @@ func newBindTestClient(t *testing.T, vkey string) *file.Client {
 
 func newBindTestTask(t *testing.T, cl *file.Client, mode, serverIp string) *file.Tunnel {
 	t.Helper()
-	port := freePort(t)
-	if mode == "udp" {
-		// A port that is free for TCP can still be taken for UDP by any other
-		// process on the machine, which would fail the pre-check.
-		l, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4zero})
-		if err != nil {
-			t.Fatal(err)
-		}
-		port = l.LocalAddr().(*net.UDPAddr).Port
-		l.Close()
-	}
+	port := freePort(t, mode)
 	tl := &file.Tunnel{Mode: mode, Port: port, ServerIp: serverIp, Status: true, Client: cl,
 		Flow: &file.Flow{}, Target: &file.Target{TargetStr: "127.0.0.1:1"}}
 	if err := file.GetDb().NewTask(tl); err != nil {
@@ -81,18 +70,8 @@ func TestAddTaskAcknowledgesOnlyBoundListener(t *testing.T) {
 		}
 		for i := 0; i < 30; i++ {
 			tl := newBindTestTask(t, cl, mode, "127.0.0.1")
-			for attempt := 1; ; attempt++ {
-				err := AddTask(tl)
-				if err == nil {
-					break
-				}
-				// Another process may take the port between picking it and the
-				// pre-check; only that error is retried with a new port.
-				if err.Error() != "the port open error" || attempt == 5 {
-					t.Fatalf("%s AddTask: %v", mode, err)
-				}
-				_ = DelTask(tl.Id)
-				tl = newBindTestTask(t, cl, mode, "127.0.0.1")
+			if err := AddTask(tl); err != nil {
+				t.Fatalf("%s AddTask: %v", mode, err)
 			}
 			// Probing by bind (not by dialing) leaves no client socket behind
 			// that could make a later test's port pre-check fail.
