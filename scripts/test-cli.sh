@@ -4,9 +4,7 @@ cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=go1.24.9
 export GOMAXPROCS=4
 # Legacy mux/pmux tests start fixed-port services and include infinite waits.
-go test -race -p 2 ./lib/nps_mux -run '^(TestReceive|TestConnMap)' -count=1 -timeout=90s
-# Any test that builds a Mux trips the race detector on existing races in nps_mux/queue.go, so these run without -race.
-go test -p 2 ./lib/nps_mux -run '^(TestMuxClose|TestMuxConcurrentClose|TestMuxAccept)' -count=1 -timeout=90s
+go test -race -p 2 ./lib/nps_mux -run '^(TestReceive|TestConnMap|TestMuxClose|TestMuxConcurrentClose|TestMuxAccept|TestBufChain|TestQueueStop|TestPriorityQueue|TestConnQueue)' -count=1 -timeout=90s
 go test -race -p 2 ./lib/pmux -run '^(TestPortConn|TestPortListener|TestPortMuxCloseConcurrently)' -count=1 -timeout=60s
 go test -race -p 2 ./lib/install ./lib/config ./lib/common ./lib/conn ./lib/file ./lib/rate ./lib/version ./lib/crypt ./lib/goroutine ./server ./server/proxy ./bridge ./web/controllers ./web/views ./client ./cmd/nps -count=1 -timeout=300s
 mkdir -p test-results/bin
