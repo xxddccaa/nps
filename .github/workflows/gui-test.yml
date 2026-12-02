@@ -1,0 +1,49 @@
+name: GUI tests
+
+# Called by release.yml, where it must pass before anything is published, and by validate-gui.yml for
+# pull requests. It runs on Linux only: it does not replace checking the Windows GUI on a real desktop.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: GUI tests (Go race detector, Vitest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # The GUI module needs Go 1.25+ (wails v3); keep in sync with gui_toolchain in build.assets.sh.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.6'
+          cache-dependency-path: |
+            go.sum
+            cmd/npc/npc-gui/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # The wails runtime links GTK4 and WebKitGTK through cgo, and -race needs cgo, so the host
+      # build of the GUI package needs the same development packages as the release build.
+      - name: Install GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      # Same install command as build.assets.sh.
+      - name: Install frontend dependencies
+        working-directory: cmd/npc/npc-gui/frontend
+        run: npx --yes yarn@1.22.22 install --frozen-lockfile --non-interactive
+      - name: Frontend tests
+        working-directory: cmd/npc/npc-gui/frontend
+        run: npx vitest run
+      # main.go embeds frontend/dist, which is not tracked, so the Go package does not compile without it.
+      - name: Build the frontend for go:embed
+        working-directory: cmd/npc/npc-gui/frontend
+        run: PRODUCTION=true npx --yes yarn@1.22.22 build
+      # Includes version_metadata_test.go, which fails when a GUI version stamp differs from lib/version.
+      - name: GUI Go tests
+        working-directory: cmd/npc/npc-gui
+        run: go test -race -count=1 ./...

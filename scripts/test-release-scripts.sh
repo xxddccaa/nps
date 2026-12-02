@@ -751,6 +751,43 @@ test_publish_expects_the_asset_count_the_build_produces() {
   [[ $got -eq $want ]] || die "publish-release.sh expects $got assets but the build produces $want"
 }
 
+# --- release workflow gates ----------------------------------------------------
+
+# job_needs <workflow> <job>: the dependencies of one top-level job, written either inline
+# (`needs: [a, b]`) or as a block list.
+job_needs() {
+  awk -v job="$2" '
+    $0 ~ "^  " job ":[ ]*$" { in_job = 1; next }
+    in_job && /^  [A-Za-z0-9_-]+:/ { exit }
+    in_job && /^    needs:/ {
+      rest = $0
+      sub(/^    needs:[ ]*/, "", rest)
+      gsub(/[][,]/, " ", rest)
+      if (rest ~ /[^ ]/) { print rest; exit }
+      in_list = 1
+      next
+    }
+    in_list && /^      - / { sub(/^      - /, ""); print; next }
+    in_list { exit }
+  ' "$1"
+}
+
+# Without the GUI suites (Go and Vitest) as a dependency of publish, a wrong GUI version stamp or
+# a frontend regression can ship, because no other job runs them.
+test_publish_waits_for_the_gui_tests() {
+  local workflows=$root/.github/workflows needs
+  needs=$(job_needs "$workflows/release.yml" publish)
+  grep -qw gui-test <<< "$needs" || die "release.yml: publish must need gui-test (needs: $needs)"
+  grep -qw test <<< "$needs" || die "release.yml: publish must need test (needs: $needs)"
+  grep -qw assemble <<< "$needs" || die "release.yml: publish must need assemble (needs: $needs)"
+  awk '/^  gui-test:/ { in_job = 1; next } in_job && /^  [A-Za-z0-9_-]+:/ { exit } in_job && /uses: .\/.github\/workflows\/gui-test.yml/ { found = 1 } END { exit !found }' \
+    "$workflows/release.yml" || die "release.yml: gui-test must call .github/workflows/gui-test.yml"
+  grep -q 'uses: ./.github/workflows/gui-test.yml' "$workflows/validate-gui.yml" ||
+    die "validate-gui.yml must run the GUI tests too, so pull requests see them"
+  grep -q 'go test -race -count=1 ./\.\.\.' "$workflows/gui-test.yml" || die "gui-test.yml does not run the GUI Go tests"
+  grep -q 'vitest run' "$workflows/gui-test.yml" || die "gui-test.yml does not run the frontend tests"
+}
+
 # --- runner ------------------------------------------------------------------
 
 tests=$(declare -F | awk '{print $3}' | grep '^test_' || true)
