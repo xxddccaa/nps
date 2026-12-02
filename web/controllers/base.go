@@ -230,7 +230,7 @@ func (s *BaseController) isAdmin() bool {
 // localProxyParam reads the local_proxy flag, which only the administrator
 // may set: it makes nps dial the target itself instead of going through npc.
 func (s *BaseController) localProxyParam(current bool) bool {
-	if !s.isAdmin() {
+	if !s.isAdmin() || !s.Ctx.Request.Form.Has("local_proxy") || !file.GetDb().GetGlobalSettings().AllowLocalProxy {
 		return current
 	}
 	return s.GetBoolNoErr("local_proxy")

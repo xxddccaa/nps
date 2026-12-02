@@ -26,6 +26,8 @@ func tunnelByRemark(remark string) *file.Tunnel {
 
 // Only the admin may make the server dial a tunnel's target itself.
 func TestClientUserCannotSetLocalProxy(t *testing.T) {
+	on := true
+	withGlobal(t, func(global *file.Glob) { global.AllowLocalProxy, global.AllowUserLogin = &on, &on })
 	cl := newClient(t, "lp-vkey-1", "lp-user", "lp-pass")
 	for _, tc := range []struct {
 		who, remark string
@@ -50,6 +52,78 @@ func TestClientUserCannotSetLocalProxy(t *testing.T) {
 		if tl.Target.LocalProxy != tc.want {
 			t.Errorf("%s: LocalProxy = %v, want %v", tc.who, tl.Target.LocalProxy, tc.want)
 		}
+	}
+}
+
+func TestLocalProxyEditPermissions(t *testing.T) {
+	for _, resource := range []string{"tunnel", "host"} {
+		t.Run(resource, func(t *testing.T) {
+			enabled := true
+			allowLogin := true
+			withGlobal(t, func(global *file.Glob) { global.AllowLocalProxy, global.AllowUserLogin = &enabled, &allowLogin })
+			client := newClient(t, "local-edit", "local-editor", "password")
+			admin := loginAdmin(t)
+			owner := login(t, client.WebUserName, client.WebPassword)
+			target := &file.Target{TargetStr: "example.test:80", LocalProxy: true}
+			form := url.Values{"client_id": {strconv.Itoa(client.Id)}, "remark": {"before"}, "target": {target.TargetStr}}
+			path := "/index/edit"
+			var current func() (*file.Target, string)
+			if resource == "tunnel" {
+				tunnel := &file.Tunnel{Mode: "secret", Client: client, Password: "key", Remark: "before", Target: target, Flow: &file.Flow{}}
+				if err := file.GetDb().NewTask(tunnel); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = server.DelTask(tunnel.Id) })
+				form.Set("id", strconv.Itoa(tunnel.Id))
+				form.Set("type", tunnel.Mode)
+				form.Set("password", tunnel.Password)
+				current = func() (*file.Target, string) { return tunnel.Target, tunnel.Remark }
+			} else {
+				host := &file.Host{Host: "local-edit.test", Scheme: "http", Client: client, Remark: "before", Target: target, Flow: &file.Flow{}}
+				if err := file.GetDb().NewHost(host); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = file.GetDb().DelHost(host.Id) })
+				path = "/index/edithost"
+				form.Set("id", strconv.Itoa(host.Id))
+				form.Set("host", host.Host)
+				form.Set("scheme", host.Scheme)
+				current = func() (*file.Target, string) { return host.Target, host.Remark }
+			}
+			form.Set("remark", "after")
+			form.Set("target", "other.test:80")
+			form.Set("local_proxy", "0")
+			if result := ajax(t, owner, path, form); result.Status(t) != 0 {
+				t.Error("client target change accepted")
+			}
+			if actual, remark := current(); actual.TargetStr != target.TargetStr || !actual.LocalProxy || remark != "before" {
+				t.Error("rejected edit mutated record")
+			}
+			form.Set("target", target.TargetStr)
+			if resource == "tunnel" {
+				form.Set("type", "httpProxy")
+				if result := ajax(t, owner, path, form); result.Status(t) != 0 {
+					t.Error("client mode change accepted")
+				}
+				form.Set("type", "secret")
+			}
+			enabled = false
+			form.Del("local_proxy")
+			if result := ajax(t, admin, path, form); result.Status(t) != 1 {
+				t.Fatal(result.Body)
+			}
+			if actual, remark := current(); !actual.LocalProxy || remark != "after" {
+				t.Error("remark edit lost local proxy setting")
+			}
+			enabled = true
+			form.Set("local_proxy", "0")
+			if result := ajax(t, admin, path, form); result.Status(t) != 1 {
+				t.Fatal(result.Body)
+			}
+			if actual, _ := current(); actual.LocalProxy {
+				t.Error("explicit admin change was ignored")
+			}
+		})
 	}
 }
 

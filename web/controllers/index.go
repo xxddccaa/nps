@@ -274,6 +274,12 @@ func (s *IndexController) Edit() {
 			target := s.getEscapeString("target")
 			password := s.getEscapeString("password")
 			localPath := s.getEscapeString("local_path")
+			currentTarget := t.Target
+			localProxy := currentTarget != nil && currentTarget.LocalProxy
+			if localProxy && !s.isAdmin() && (currentTarget.TargetStr != target || t.Mode != mode) {
+				s.AjaxErr("only the administrator can change a local proxy target or mode")
+				return
+			}
 			wasRunning := t.Status
 			if msg := validateTunnelInput(mode, target, password, localPath); msg != "" {
 				s.AjaxErr(msg)
@@ -308,15 +314,13 @@ func (s *IndexController) Edit() {
 			if file.GetDb().GetGlobalSettings().AllowMultiIp && s.Ctx.Request.Form.Has("server_ip") {
 				t.ServerIp = s.getEscapeString("server_ip")
 			}
-			localProxy := s.localProxyParam(t.Target != nil && t.Target.LocalProxy)
-			t.Target = &file.Target{TargetStr: target}
+			t.Target = &file.Target{TargetStr: target, LocalProxy: s.localProxyParam(localProxy)}
 			t.Password = password
 			t.Id = id
 			t.LocalPath = localPath
 			t.ProtoVersion = s.getEscapeString("proto_version")
 			t.StripPre = s.getEscapeString("strip_pre")
 			t.Remark = s.getEscapeString("remark")
-			t.Target.LocalProxy = localProxy
 			if s.GetString("flow_inlet") != "" {
 				t.Flow.InletFlow = int64(s.GetIntNoErr("flow_inlet"))
 			}
@@ -521,6 +525,12 @@ func (s *IndexController) EditHost() {
 		} else {
 			host := s.getEscapeString("host")
 			target := s.getEscapeString("target")
+			currentTarget := h.Target
+			localProxy := currentTarget != nil && currentTarget.LocalProxy
+			if localProxy && !s.isAdmin() && currentTarget.TargetStr != target {
+				s.AjaxErr("only the administrator can change a local proxy target")
+				return
+			}
 			if msg := validateHostInput(host, target); msg != "" {
 				s.AjaxErr(msg)
 				return
@@ -555,8 +565,7 @@ func (s *IndexController) EditHost() {
 			}
 			h.Client = client
 			h.Host = host
-			localProxy := s.localProxyParam(h.Target != nil && h.Target.LocalProxy)
-			h.Target = &file.Target{TargetStr: target}
+			h.Target = &file.Target{TargetStr: target, LocalProxy: s.localProxyParam(localProxy)}
 			h.HeaderChange = s.getEscapeString("header")
 			h.HostChange = s.getEscapeString("hostchange")
 			h.Remark = s.getEscapeString("remark")
@@ -564,7 +573,6 @@ func (s *IndexController) EditHost() {
 			h.Scheme = s.getEscapeString("scheme")
 			h.KeyFilePath = s.getEscapeString("key_file_path")
 			h.CertFilePath = s.getEscapeString("cert_file_path")
-			h.Target.LocalProxy = localProxy
 			h.AutoHttps = s.GetBoolNoErr("AutoHttps")
 
 			if h.Scheme == "http" {
