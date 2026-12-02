@@ -15,11 +15,11 @@ type queueTestItem struct{ id int }
 // while consumers pop. Consumers dereference the popped pointer, so the push
 // side must publish the item's fields to them. After the producers finish, the
 // chain is drained; every item must come out exactly once.
-func hammerBufChain(t *testing.T, initSize int) {
+func hammerBufChain(t *testing.T, initSize, consumers int) {
 	t.Helper()
 	var chain bufChain
 	chain.new(initSize)
-	const producers, perProducer, consumers = 4, 2000, 4
+	const producers, perProducer = 4, 2000
 	const total = producers * perProducer
 
 	seen := make([]atomic.Int32, total)
@@ -77,7 +77,18 @@ func hammerBufChain(t *testing.T, initSize int) {
 
 func TestBufChainConcurrentPushPop(t *testing.T) {
 	// Large enough that the chain never grows: isolates the slot hand-off.
-	hammerBufChain(t, 1<<14)
+	hammerBufChain(t, 1<<14, 4)
+}
+
+// A tiny initial size forces the chain to grow many times while four producers
+// push. Growth swaps the head dequeue, so two producers growing at once, or a
+// producer pushing into a dequeue a consumer already dropped, would lose items.
+// One consumer, as in the mux: popTail claims a slot by CAS on its value, so
+// concurrent consumers can stall on a wrapped ring, which this test is not about.
+func TestBufChainConcurrentGrowth(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		hammerBufChain(t, 2, 1)
+	}
 }
 
 const queueTestBound = 20 * time.Second

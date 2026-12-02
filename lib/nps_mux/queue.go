@@ -455,14 +455,14 @@ func (d *bufDequeue) popTail() (unsafe.Pointer, bool) {
 // the latest dequeue. Pops happen from the other end of the list and
 // once a dequeue is exhausted, it gets removed from the list.
 type bufChain struct {
-	// head is the bufDequeue to push to. This is only accessed
-	// by the producer, so doesn't need to be synchronized.
-	head *bufChainElt
+	// head is the bufDequeue to push to. It is only accessed
+	// by producers holding pushMu.
+	head   *bufChainElt
+	pushMu sync.Mutex
 
 	// tail is the bufDequeue to popTail from. This is accessed
 	// by consumers, so reads and writes must be atomic.
-	tail     *bufChainElt
-	newChain uint32
+	tail *bufChainElt
 }
 
 type bufChainElt struct {
@@ -499,39 +499,30 @@ func (c *bufChain) new(initSize int) {
 }
 
 func (c *bufChain) pushHead(val unsafe.Pointer) {
-startPush:
-	for {
-		if atomic.LoadUint32(&c.newChain) > 0 {
-			runtime.Gosched()
-		} else {
-			break
-		}
-	}
+	// The chain assumes one producer: a second one can grow it from a stale head, orphaning the
+	// dequeue the first one just linked, or push into a dequeue a consumer already dropped.
+	// sendInfo has many callers, so producers are serialized here; consumers stay lock-free.
+	c.pushMu.Lock()
+	defer c.pushMu.Unlock()
 
 	d := loadPoolChainElt(&c.head)
-
 	if d.pushHead(val) {
 		return
 	}
 
 	// The current dequeue is full. Allocate a New one of twice
 	// the size.
-	if atomic.CompareAndSwapUint32(&c.newChain, 0, 1) {
-		newSize := len(d.vals) * 2
-		if newSize >= dequeueLimit {
-			// Can't make it any bigger.
-			newSize = dequeueLimit
-		}
-
-		d2 := &bufChainElt{prev: d}
-		d2.vals = make([]unsafe.Pointer, newSize)
-		d2.pushHead(val)
-		storePoolChainElt(&c.head, d2)
-		storePoolChainElt(&d.next, d2)
-		atomic.StoreUint32(&c.newChain, 0)
-		return
+	newSize := len(d.vals) * 2
+	if newSize >= dequeueLimit {
+		// Can't make it any bigger.
+		newSize = dequeueLimit
 	}
-	goto startPush
+
+	d2 := &bufChainElt{prev: d}
+	d2.vals = make([]unsafe.Pointer, newSize)
+	d2.pushHead(val)
+	storePoolChainElt(&c.head, d2)
+	storePoolChainElt(&d.next, d2)
 }
 
 func (c *bufChain) popTail() (unsafe.Pointer, bool) {
