@@ -139,8 +139,8 @@ func TestFormTemplatesProvideReturnURLAndButton(testingContext *testing.T) {
 			if err := view.Execute(&rendered, map[string]interface{}{
 				"web_base_url": "/nps", "isAdmin": true, "type": "tcp", "client_id": "1",
 				"c":         map[string]interface{}{"Id": 1, "Remark": "", "VerifyKey": "", "WebUserName": "", "WebPassword": "", "IpWhitePass": "", "Cnf": map[string]interface{}{"U": "", "P": ""}, "Flow": map[string]interface{}{}},
-				"t":         map[string]interface{}{"Id": 7, "Mode": "tcp", "Remark": "", "ServerIp": "", "LocalPath": "", "StripPre": "", "Password": "", "Target": map[string]interface{}{"TargetStr": "", "LocalProxy": false}, "Client": map[string]interface{}{"Id": 1}},
-				"h":         map[string]interface{}{"Id": 7, "Remark": "", "Host": "", "CertFilePath": "", "KeyFilePath": "", "Location": "", "HeaderChange": "", "HostChange": "", "Target": map[string]interface{}{"TargetStr": ""}, "Client": map[string]interface{}{"Id": 1}},
+				"t":         map[string]interface{}{"Id": 7, "Mode": "tcp", "Remark": "", "ServerIp": "", "LocalPath": "", "StripPre": "", "Password": "", "Target": map[string]interface{}{"TargetStr": "", "LocalProxy": false}, "Client": map[string]interface{}{"Id": 1, "Remark": ""}},
+				"h":         map[string]interface{}{"Id": 7, "Remark": "", "Host": "", "CertFilePath": "", "KeyFilePath": "", "Location": "", "HeaderChange": "", "HostChange": "", "Target": map[string]interface{}{"TargetStr": ""}, "Client": map[string]interface{}{"Id": 1, "Remark": ""}},
 				"serverUrl": "", "allowPorts": "", "globalBlackIpList": "", "IpWhiteList": "", "BlackIpList": "",
 			}); err != nil {
 				testingContext.Fatal(err)

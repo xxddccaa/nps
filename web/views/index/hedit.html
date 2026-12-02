@@ -10,7 +10,7 @@
                         <label class="control-label font-bold"><span langtag="word-clientid"></span><span class="text-danger"> *</span></label>
                         <div class="col-sm-10">
                             <select class="form-control" name="client_id" placeholder=""
-                                    langtag="word-belongclient" data-required="true"></select>
+                                    langtag="word-belongclient" data-required="true"><option value="{{.h.Client.Id}}" selected>{{.h.Client.Id}}-{{unescape .h.Client.Remark}}</option></select>
                         </div>
                     </div>
                     <div class="form-group">
@@ -172,7 +172,7 @@
     })
 
     function getClientList() {
-        $("select[name='client_id']").empty();
+        var select = $("select[name='client_id']");
         $.ajax({
             type: "POST",
             url: "{{.web_base_url}}/client/list", // 服务器数据的加载地址
@@ -181,10 +181,11 @@
             success: function (data) {
                 if (data && data.rows.length > 0) {
                     for (var i = 0; i < data.rows.length; i++) {
+                        // The current owner is rendered by the server and may be outside this page of the list.
+                        if (select.find("option[value='" + data.rows[i].Id + "']").length > 0) continue;
                         var option = "<option value=\"" + data.rows[i].Id + "\"";
                         option += ">" + data.rows[i].Id + '-' + data.rows[i].Remark + "</option>"; //动态添加数据
-                        $("select[name='client_id']").append(option);
-                        $("select[name='client_id']").find("option[value='{{.h.Client.Id}}']").attr("selected", true);
+                        select.append(option);
                     }
                 }
             }

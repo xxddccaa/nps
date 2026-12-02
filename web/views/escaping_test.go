@@ -83,7 +83,7 @@ func TestEditFormsUnescapeStoredValues(testingContext *testing.T) {
 					"Id": 1, "Remark": escaped, "ServerIp": escaped, "Port": 8024,
 					"Target":    map[string]interface{}{"TargetStr": escaped, "LocalProxy": false},
 					"LocalPath": escaped, "StripPre": escaped, "Password": escaped,
-					"Mode": "tcp", "ProtoVersion": "1", "Client": map[string]interface{}{"Id": 1},
+					"Mode": "tcp", "ProtoVersion": "1", "Client": map[string]interface{}{"Id": 1, "Remark": ""},
 				},
 			},
 			Expected: map[string]string{"remark": raw, "server_ip": raw, "target": raw, "local_path": raw, "strip_pre": raw, "password": raw},
@@ -94,7 +94,7 @@ func TestEditFormsUnescapeStoredValues(testingContext *testing.T) {
 				"h": map[string]interface{}{
 					"Id": 1, "Remark": escaped, "Host": escaped, "CertFilePath": escaped, "KeyFilePath": escaped,
 					"Location": escaped, "Target": map[string]interface{}{"TargetStr": escaped, "LocalProxy": false},
-					"HeaderChange": escaped, "HostChange": escaped, "Scheme": "all", "Client": map[string]interface{}{"Id": 1},
+					"HeaderChange": escaped, "HostChange": escaped, "Scheme": "all", "Client": map[string]interface{}{"Id": 1, "Remark": ""},
 				},
 			},
 			Expected: map[string]string{"remark": raw, "host": raw, "cert_file_path": raw, "key_file_path": raw, "location": raw, "target": raw, "header": raw, "hostchange": raw},
