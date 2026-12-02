@@ -80,6 +80,65 @@ test_build_rejects_unknown_target_before_building() {
   [[ ! -e repo/dist ]] || die "dist/ was created before the target list was validated"
 }
 
+# stub_go: a `go` that "compiles" by writing a file, so build.assets.sh runs its real job
+# scheduling and checksum steps without a toolchain. STUB_FAIL_ARCH makes one GOARCH fail.
+stub_go() {
+  mkdir -p stubs
+  cat > stubs/go <<'EOF'
+#!/bin/bash
+case $1 in
+  version) echo "go version go1.24.9 stub/stub" ;;
+  build)
+    if [[ -n ${STUB_FAIL_ARCH:-} && $GOARCH == "$STUB_FAIL_ARCH" ]]; then exit 1; fi
+    while [[ $# -gt 0 ]]; do
+      if [[ $1 == -o ]]; then printf 'stub binary' > "$2"; fi
+      shift
+    done
+    ;;
+esac
+EOF
+  chmod +x stubs/go
+}
+
+# /bin/bash is 3.2 on macOS, which aborts on expanding an empty array under `set -u`; the build
+# loop empties its job list after every second target, so an even selection used to die before
+# BUILDINFO.txt and SHA256SUMS were written.
+test_build_finishes_for_even_and_odd_selections() {
+  local selection
+  make_repo repo
+  stub_go
+  cp "$root/LICENSE" repo/LICENSE
+  for selection in "linux_amd64 linux_386" "linux_amd64 linux_386 linux_arm64" "linux_amd64 linux_386 linux_arm64 linux_mips"; do
+    rm -rf repo/dist
+    # shellcheck disable=SC2086
+    PATH="$PWD/stubs:$PATH" run /bin/bash repo/build.assets.sh $selection
+    assert_ok
+    grep -qx "selection=${selection// /,}" repo/dist/BUILDINFO.txt || die "BUILDINFO.txt missing for: $selection"
+    [[ $(ls repo/dist/*.tar.gz | wc -l) -eq $(($(wc -w <<< "$selection") * 2)) ]] || die "wrong archive count for: $selection"
+    (cd repo/dist && sha256sum -c SHA256SUMS >/dev/null) || die "SHA256SUMS missing or wrong for: $selection"
+    grep -q BUILDINFO.txt repo/dist/SHA256SUMS || die "BUILDINFO.txt not listed in SHA256SUMS for: $selection"
+  done
+}
+
+test_build_fails_when_a_background_build_fails() {
+  local case_ selection fail_arch
+  make_repo repo
+  stub_go
+  cp "$root/LICENSE" repo/LICENSE
+  # The script builds in its own target order (linux_amd64, linux_386, ..., linux_arm64, linux_mips),
+  # two at a time: the failing target is the second of a pair in the first case and the lone
+  # trailing job, waited for after the loop, in the second.
+  for case_ in "386:linux_amd64 linux_386" "mips:linux_amd64 linux_arm64 linux_mips"; do
+    fail_arch=${case_%%:*}
+    selection=${case_#*:}
+    rm -rf repo/dist
+    # shellcheck disable=SC2086
+    STUB_FAIL_ARCH=$fail_arch PATH="$PWD/stubs:$PATH" run /bin/bash repo/build.assets.sh $selection
+    assert_fails
+    [[ ! -e repo/dist/BUILDINFO.txt ]] || die "BUILDINFO.txt was written although a build failed: $selection"
+  done
+}
+
 test_gui_archive_contract() {
   local commit wails_version description metadata setting
   commit=$(git -C "$root" rev-parse HEAD)

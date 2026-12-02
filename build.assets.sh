@@ -165,7 +165,10 @@ for target in "${targets[@]}"; do
   fi
 done
 failed=false
-for pid in "${pids[@]}"; do if ! wait "$pid"; then failed=true; fi; done
+# bash < 4.4 (macOS /bin/bash 3.2) treats expanding an empty array as an unbound variable under set -u.
+if (( ${#pids[@]} > 0 )); then
+  for pid in "${pids[@]}"; do if ! wait "$pid"; then failed=true; fi; done
+fi
 if [[ $failed == true ]]; then exit 1; fi
 {
   printf 'version=v%s\ncommit=%s\ncompiler=%s\ncgo=0\nselection=%s\n' \
