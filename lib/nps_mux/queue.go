@@ -16,8 +16,8 @@ type priorityQueue struct {
 	highestChain *bufChain
 	middleChain  *bufChain
 	lowestChain  *bufChain
-	starving     uint8
-	stop         bool
+	starving     atomic.Uint32
+	stop         atomic.Bool
 	cond         *sync.Cond
 }
 
@@ -52,7 +52,7 @@ func (Self *priorityQueue) push(packager *muxPackager) {
 	}
 }
 
-const maxStarving uint8 = 8
+const maxStarving uint32 = 8
 
 func (Self *priorityQueue) Pop() (packager *muxPackager) {
 	var iter bool
@@ -61,7 +61,7 @@ func (Self *priorityQueue) Pop() (packager *muxPackager) {
 		if packager != nil {
 			return
 		}
-		if Self.stop {
+		if Self.stop.Load() {
 			return
 		}
 		if iter {
@@ -74,7 +74,7 @@ func (Self *priorityQueue) Pop() (packager *muxPackager) {
 	Self.cond.L.Lock()
 	defer Self.cond.L.Unlock()
 	for packager = Self.TryPop(); packager == nil; {
-		if Self.stop {
+		if Self.stop.Load() {
 			return
 		}
 		Self.cond.Wait()
@@ -90,28 +90,28 @@ func (Self *priorityQueue) TryPop() (packager *muxPackager) {
 		packager = (*muxPackager)(ptr)
 		return
 	}
-	if Self.starving < maxStarving {
+	if Self.starving.Load() < maxStarving {
 		// not pop too much, lowestChain will wait too long
 		ptr, ok = Self.middleChain.popTail()
 		if ok {
 			packager = (*muxPackager)(ptr)
-			Self.starving++
+			Self.starving.Add(1)
 			return
 		}
 	}
 	ptr, ok = Self.lowestChain.popTail()
 	if ok {
 		packager = (*muxPackager)(ptr)
-		if Self.starving > 0 {
-			Self.starving = Self.starving / 2
+		if s := Self.starving.Load(); s > 0 {
+			Self.starving.Store(s / 2)
 		}
 		return
 	}
-	if Self.starving > 0 {
+	if Self.starving.Load() > 0 {
 		ptr, ok = Self.middleChain.popTail()
 		if ok {
 			packager = (*muxPackager)(ptr)
-			Self.starving++
+			Self.starving.Add(1)
 			return
 		}
 	}
@@ -122,7 +122,7 @@ func (Self *priorityQueue) Stop() {
 	// Pop checks stop and calls Wait under cond.L; storing under the same lock
 	// keeps a Stop between that check and Wait from being lost.
 	Self.cond.L.Lock()
-	Self.stop = true
+	Self.stop.Store(true)
 	Self.cond.L.Unlock()
 	Self.cond.Broadcast()
 }
@@ -130,7 +130,7 @@ func (Self *priorityQueue) Stop() {
 type connQueue struct {
 	chain    *bufChain
 	starving uint8
-	stop     bool
+	stop     atomic.Bool
 	cond     *sync.Cond
 }
 
@@ -154,7 +154,7 @@ func (Self *connQueue) Pop() (connection *conn) {
 		if connection != nil {
 			return
 		}
-		if Self.stop {
+		if Self.stop.Load() {
 			return
 		}
 		if iter {
@@ -167,7 +167,7 @@ func (Self *connQueue) Pop() (connection *conn) {
 	Self.cond.L.Lock()
 	defer Self.cond.L.Unlock()
 	for connection = Self.TryPop(); connection == nil; {
-		if Self.stop {
+		if Self.stop.Load() {
 			return
 		}
 		Self.cond.Wait()
@@ -190,7 +190,7 @@ func (Self *connQueue) Stop() {
 	// Pop checks stop and calls Wait under cond.L; storing under the same lock
 	// keeps a Stop between that check and Wait from being lost.
 	Self.cond.L.Lock()
-	Self.stop = true
+	Self.stop.Store(true)
 	Self.cond.L.Unlock()
 	Self.cond.Broadcast()
 }

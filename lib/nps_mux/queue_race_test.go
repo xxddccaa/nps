@@ -121,3 +121,150 @@ func TestQueueStopSerializesWithWaiters(t *testing.T) {
 		})
 	}
 }
+
+// hammerStoppableQueue runs producers, blocking consumers (Pop, as the
+// writeSession goroutine does), polling consumers (TryPop, as Mux.release does
+// while writeSession may still be popping) and a Stop call at the same time.
+// total must stay below the smallest chain size the items land in: a growing
+// chain is not what this test is about.
+func hammerStoppableQueue(t *testing.T, total int, push func(id int), pop, tryPop func() (int, bool), stop func()) {
+	t.Helper()
+	const producers, blocking, polling = 2, 3, 2
+
+	seen := make([]atomic.Int32, total)
+	var popped atomic.Int64
+	record := func(id int) {
+		seen[id].Add(1)
+		popped.Add(1)
+	}
+
+	var stopped atomic.Bool
+	var wg sync.WaitGroup
+	for p := 0; p < producers; p++ {
+		wg.Add(1)
+		go func(p int) {
+			defer wg.Done()
+			for id := p; id < total; id += producers {
+				push(id)
+				runtime.Gosched()
+			}
+		}(p)
+	}
+	for c := 0; c < blocking; c++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				id, ok := pop()
+				if !ok {
+					return
+				}
+				record(id)
+			}
+		}()
+	}
+	for c := 0; c < polling; c++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				if id, ok := tryPop(); ok {
+					record(id)
+					continue
+				}
+				if stopped.Load() {
+					return
+				}
+				runtime.Gosched()
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		deadline := time.Now().Add(queueTestBound / 2)
+		for popped.Load() < int64(total)/2 && time.Now().Before(deadline) {
+			runtime.Gosched()
+		}
+		stop()
+		stopped.Store(true)
+	}()
+
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(queueTestBound):
+		t.Fatal("goroutines did not finish: a blocked Pop missed the Stop wakeup")
+	}
+	// Pop gives up on stop even if items remain, so drain what is left.
+	for {
+		id, ok := tryPop()
+		if !ok {
+			break
+		}
+		record(id)
+	}
+
+	if n := popped.Load(); n != int64(total) {
+		t.Fatalf("popped %d items, want %d", n, total)
+	}
+	for id := range seen {
+		if n := seen[id].Load(); n != 1 {
+			t.Fatalf("item %d popped %d times, want exactly once", id, n)
+		}
+	}
+}
+
+// Stop is a single write per queue, so one round only occasionally overlaps a
+// Pop; repeating on fresh queues makes the detector see it reliably.
+const hammerRounds = 30
+
+func TestPriorityQueueConcurrentPushPopStop(t *testing.T) {
+	unwrap := func(p *muxPackager) (int, bool) {
+		if p == nil {
+			return 0, false
+		}
+		return int(p.id), true
+	}
+	for round := 0; round < hammerRounds; round++ {
+		var q priorityQueue
+		q.New()
+		// 200 items: 25 land in the 32-slot middle chain and 175 in the
+		// 256-slot lowest chain, so both starving paths run and no chain grows.
+		hammerStoppableQueue(t, 200,
+			func(id int) {
+				flag := muxNewMsg
+				if id%8 == 0 {
+					flag = muxNewConn
+				}
+				q.Push(&muxPackager{flag: flag, id: int32(id)})
+			},
+			func() (int, bool) { return unwrap(q.Pop()) },
+			func() (int, bool) { return unwrap(q.TryPop()) },
+			q.Stop,
+		)
+	}
+}
+
+func TestConnQueueConcurrentPushPopStop(t *testing.T) {
+	unwrap := func(c *conn) (int, bool) {
+		if c == nil {
+			return 0, false
+		}
+		return int(c.connId), true
+	}
+	for round := 0; round < hammerRounds; round++ {
+		var q connQueue
+		q.New()
+		hammerStoppableQueue(t, 28,
+			func(id int) { q.Push(&conn{connId: int32(id)}) },
+			func() (int, bool) { return unwrap(q.Pop()) },
+			func() (int, bool) { return unwrap(q.TryPop()) },
+			q.Stop,
+		)
+	}
+}
