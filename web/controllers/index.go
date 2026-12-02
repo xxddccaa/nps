@@ -281,7 +281,10 @@ func (s *IndexController) Edit() {
 			t.Client = client
 			t.Mode = mode
 			t.Port = port
-			t.ServerIp = s.getEscapeString("server_ip")
+			// The edit form only renders server_ip when multi-IP is on; a missing field must not widen the listen address to all interfaces.
+			if file.GetDb().GetGlobalSettings().AllowMultiIp && s.Ctx.Request.Form.Has("server_ip") {
+				t.ServerIp = s.getEscapeString("server_ip")
+			}
 			localProxy := s.localProxyParam(t.Target != nil && t.Target.LocalProxy)
 			t.Target = &file.Target{TargetStr: target}
 			t.Password = password
