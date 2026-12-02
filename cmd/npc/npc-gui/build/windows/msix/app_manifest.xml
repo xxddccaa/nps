@@ -10,7 +10,7 @@
   <Identity 
     Name="com.nps.client"
     Publisher="CN=NPS"
-    Version="0.26.41.0"
+    Version="0.26.42.0"
     ProcessorArchitecture="x64" />
   
   <Properties>

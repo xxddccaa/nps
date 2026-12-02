@@ -2,7 +2,7 @@ package version
 
 import "strings"
 
-const VERSION = "0.26.41"
+const VERSION = "0.26.42"
 
 const Repository = "xxddccaa/nps"
 
