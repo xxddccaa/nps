@@ -33,6 +33,7 @@ type Mux struct {
 	conn               net.Conn
 	connMap            *connMap
 	newConnCh          chan *conn
+	done               chan struct{} // closed once by Close; newConnCh stays open because readSession may be blocked sending on it
 	id                 int32
 	closeChan          chan struct{}
 	isClose            atomic.Bool
@@ -69,6 +70,7 @@ func NewMux(c net.Conn, connType string, pingCheckThreshold int) *Mux {
 		id:                 0,
 		closeChan:          make(chan struct{}, 1),
 		newConnCh:          make(chan *conn),
+		done:               make(chan struct{}),
 		bw:                 NewBandwidth(fd),
 		connType:           connType,
 		pingCh:             make(chan []byte),
@@ -111,11 +113,12 @@ func (s *Mux) Accept() (net.Conn, error) {
 	if s.isClose.Load() {
 		return nil, errors.New("accpet error,the mux has closed")
 	}
-	conn := <-s.newConnCh
-	if conn == nil {
-		return nil, errors.New("accpet error,the conn has closed")
+	select {
+	case conn := <-s.newConnCh:
+		return conn, nil
+	case <-s.done:
+		return nil, errors.New("accpet error,the mux has closed")
 	}
-	return conn, nil
 }
 
 func (s *Mux) Addr() net.Addr {
@@ -234,7 +237,12 @@ func (s *Mux) readSession() {
 				break // make sure that is closed
 			}
 			s.connMap.Set(connection.connId, connection) //it has been Set before send ok
-			s.newConnCh <- connection
+			select {
+			case s.newConnCh <- connection:
+			case <-s.done:
+				_ = connection.Close()
+				return
+			}
 			s.sendInfo(muxNewConnOk, connection.connId, nil)
 		}
 	}()
@@ -324,15 +332,14 @@ func (s *Mux) newMsg(connection *conn, pack *muxPackager) (err error) {
 }
 
 func (s *Mux) Close() (err error) {
-	if s.isClose.Load() {
+	if !s.isClose.CompareAndSwap(false, true) {
 		return errors.New("the mux has closed")
 	}
-	s.isClose.Store(true)
 	log.Println("close mux")
 	s.connMap.Close()
 	//s.connMap = nil
 	s.closeChan <- struct{}{}
-	close(s.newConnCh)
+	close(s.done)
 	// while target host close socket without finish steps, conn.Close method maybe blocked
 	// and tcp status change to CLOSE WAIT or TIME WAIT, so we close it in other goroutine
 	_ = s.conn.SetDeadline(time.Now().Add(time.Second * 5))
