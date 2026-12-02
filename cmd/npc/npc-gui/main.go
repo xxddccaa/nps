@@ -21,6 +21,8 @@ var trayIcon []byte
 var mainApp atomic.Pointer[App]
 
 func main() {
+	// Must run before application.New, whose single-instance check exits a second launch at once.
+	waitForPredecessor(os.Args[1:])
 	allowForegroundHandover()
 	refreshStartupCommand()
 

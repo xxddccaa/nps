@@ -255,19 +255,23 @@ func safeGUIArchivePath(name string) bool {
 	return true
 }
 
+// startProcess launches a detached child; tests replace it.
+var startProcess = func(path string, args []string) error {
+	return exec.Command(path, args...).Start()
+}
+
 // RestartApp 重启当前程序（更新完成后调用）
 func (a *App) RestartApp() error {
 	exePath, err := getExecutablePath()
 	if err != nil {
 		return fmt.Errorf("获取当前程序路径失败: %w", err)
 	}
-	cmd := exec.Command(exePath)
-	if err := cmd.Start(); err != nil {
+	if err := startProcess(exePath, restartArgs(os.Getpid())); err != nil {
 		return fmt.Errorf("启动新版本失败: %w", err)
 	}
-	// 延迟退出当前进程，确保新进程已启动
+	// The new process waits for our PID to exit before it takes the single-instance lock, so quitting
+	// right away is safe. The goroutine lets this bound call return to the frontend first.
 	go func() {
-		time.Sleep(800 * time.Millisecond)
 		if a.app != nil {
 			a.app.Quit()
 		}
