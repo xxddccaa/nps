@@ -21,8 +21,10 @@ var trayIcon []byte
 var mainApp atomic.Pointer[App]
 
 func main() {
-	// Must run before application.New, whose single-instance check exits a second launch at once.
+	// Both must run before application.New, whose single-instance check exits a second launch at once.
+	// The wait comes first because a restarting predecessor still holds the instance lock.
 	waitForPredecessor(os.Args[1:])
+	lockOrExit()
 	allowForegroundHandover()
 	refreshStartupCommand()
 
