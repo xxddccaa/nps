@@ -63,9 +63,11 @@ func TestSecurityNewTaskTunnelLimit(t *testing.T) {
 	t.Run("a multi-port task cannot overshoot the limit", func(t *testing.T) {
 		// Carol's limit is 1. Two ports in one request must stop after the first.
 		ch := open(t, e.carolKey)
-		body := e.taskBody(t, "tcp", fmt.Sprintf("%d,%d", reservePort(t), reservePort(t)), "")
+		ports, releasePorts := reservePorts(t, 2)
+		body := e.taskBody(t, "tcp", fmt.Sprintf("%d,%d", ports[0], ports[1]), "")
 		body["Target"] = map[string]any{"TargetStr": "1,2"}
 		body["TargetAddr"] = "127.0.0.1"
+		releasePorts()
 		// nps acknowledges every port separately: the first may succeed, the
 		// second must not.
 		ch.newTask(body)

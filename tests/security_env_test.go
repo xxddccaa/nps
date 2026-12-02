@@ -125,7 +125,9 @@ func newSecurityEnv(t *testing.T, opts securityOptions) *securityEnv {
 	t.Cleanup(internal.Close)
 	e.internalAddr = strings.TrimPrefix(internal.URL, "http://")
 
-	addr := func() string { return fmt.Sprintf("127.0.0.1:%d", reservePort(t)) }
+	ports, releasePorts := reservePorts(t, 7)
+	next := 0
+	addr := func() string { next++; return fmt.Sprintf("127.0.0.1:%d", ports[next-1]) }
 	e.bridgeAddr, e.webAddr, e.httpAddr, e.pprofAddr = addr(), addr(), addr(), addr()
 	e.aliceTunnelAddr, e.bobTunnelAddr, e.aliceLocal = addr(), addr(), addr()
 	port := func(a string) int { _, p, _ := net.SplitHostPort(a); var n int; fmt.Sscan(p, &n); return n }
@@ -178,6 +180,7 @@ func newSecurityEnv(t *testing.T, opts securityOptions) *securityEnv {
 		t.Fatal(err)
 	}
 
+	releasePorts()
 	e.nps = startSecurityProc(t, e.npsBin, e.dir, "nps", "-conf_path="+e.dir, "-log_path="+filepath.Join(e.dir, "nps.log"))
 	err := eventually(30*time.Second, func() error {
 		if !e.nps.alive() {

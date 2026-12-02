@@ -87,11 +87,13 @@ func TestSecurityNewTaskLocalProxyIgnored(t *testing.T) {
 		// Several ports expand into one tunnel per port and build each Target
 		// from TargetAddr in a different branch of the handler.
 		ch, vkey := registerAttacker(t, e, "attacker-marker-localproxy-list")
-		first, second := reservePort(t), reservePort(t)
+		ports, releasePorts := reservePorts(t, 2)
+		first, second := ports[0], ports[1]
 		_, internalPort, _ := net.SplitHostPort(e.internalAddr)
 		body := e.taskBody(t, "tcp", fmt.Sprintf("%d,%d", first, second), "")
 		body["Target"] = map[string]any{"TargetStr": internalPort + "," + internalPort, "LocalProxy": true}
 		body["TargetAddr"] = "127.0.0.1"
+		releasePorts()
 		if !ch.newTask(body) {
 			requirePortFree(t, fmt.Sprint(first))
 			e.assertIntact(t, "refused multi-port LocalProxy task")

@@ -32,6 +32,33 @@ func reservePort(t *testing.T) int {
 	return p
 }
 
+// reservePorts keeps all n listeners open at once, because reserving and
+// closing one port at a time lets the kernel hand the same port out again.
+// Call release right before the process that binds the ports starts; it is
+// idempotent and also runs on test cleanup.
+func reservePorts(t *testing.T, n int) (ports []int, release func()) {
+	t.Helper()
+	var listeners []net.Listener
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			for _, l := range listeners {
+				l.Close()
+			}
+		})
+	}
+	t.Cleanup(release)
+	for i := 0; i < n; i++ {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listeners = append(listeners, l)
+		ports = append(ports, l.Addr().(*net.TCPAddr).Port)
+	}
+	return ports, release
+}
+
 func writeJSON(t *testing.T, path string, v any) {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -189,7 +216,9 @@ func TestCLIForwardReconnectAndIdle(t *testing.T) {
 	}()
 	httpTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "forwarded:%s", r.URL.Path) }))
 	defer httpTarget.Close()
-	bridge, web, tunnel, httpPort, serverProf, clientProf := reservePort(t), reservePort(t), reservePort(t), reservePort(t), reservePort(t), reservePort(t)
+	serverPorts, releaseServerPorts := reservePorts(t, 5)
+	clientPorts, releaseClientPort := reservePorts(t, 1)
+	bridge, web, tunnel, httpPort, serverProf, clientProf := serverPorts[0], serverPorts[1], serverPorts[2], serverPorts[3], serverPorts[4], clientPorts[0]
 	keyBytes := make([]byte, 16)
 	if _, err = rand.Read(keyBytes); err != nil {
 		t.Fatal(err)
@@ -203,7 +232,9 @@ func TestCLIForwardReconnectAndIdle(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(conf, "nps.conf"), []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
+	releaseServerPorts()
 	server := startChild(t, nps, dir, "-conf_path="+dir, "-log_path="+filepath.Join(dir, "server.log"))
+	releaseClientPort()
 	clientProc := startChild(t, npc, dir, fmt.Sprintf("-server=127.0.0.1:%d", bridge), "-vkey="+key, "-log_level=3", fmt.Sprintf("-pprof=127.0.0.1:%d", clientProf), "-log_path="+filepath.Join(dir, "client.log"))
 	address := fmt.Sprintf("127.0.0.1:%d", tunnel)
 	transfer := func() error {
