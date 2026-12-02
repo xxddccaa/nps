@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"strconv"
+
 	"ehang.io/nps/lib/file"
 	"ehang.io/nps/lib/install"
 	"ehang.io/nps/lib/version"
@@ -108,10 +110,31 @@ func (s *IndexController) GetTunnel() {
 	s.AjaxTable(list, cnt, cnt, nil)
 }
 
+// preselectedClient returns the client named by ?client_id= if this session
+// may see it. The add pages render it server-side because the browser-loaded
+// client list is capped and may not contain it.
+func (s *IndexController) preselectedClient() *file.Client {
+	id, err := strconv.Atoi(s.Ctx.Input.Query("client_id"))
+	if err != nil || id <= 0 {
+		return nil
+	}
+	if !s.isAdmin() && id != s.GetSession("clientId") {
+		return nil
+	}
+	client, err := file.GetDb().GetClient(id)
+	if err != nil || client.NoDisplay {
+		return nil
+	}
+	return client
+}
+
 func (s *IndexController) Add() {
 	if s.Ctx.Request.Method == "GET" {
 		s.Data["type"] = s.getEscapeString("type")
 		s.Data["client_id"] = s.getEscapeString("client_id")
+		if client := s.preselectedClient(); client != nil {
+			s.Data["preselected_client"] = client
+		}
 		s.SetInfo("add tunnel")
 		s.display()
 	} else {
@@ -415,6 +438,9 @@ func (s *IndexController) HostStart() {
 func (s *IndexController) AddHost() {
 	if s.Ctx.Request.Method == "GET" {
 		s.Data["client_id"] = s.getEscapeString("client_id")
+		if client := s.preselectedClient(); client != nil {
+			s.Data["preselected_client"] = client
+		}
 		s.Data["menu"] = "host"
 		s.SetInfo("add host")
 		s.display("index/hadd")
