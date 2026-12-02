@@ -286,6 +286,10 @@ func releaseAssetName(goos, goarch, goarm, kind string) (string, error) {
 }
 
 func copyStaticFile(srcPath, bin string) (string, error) {
+	return copyStaticFileToDirs(srcPath, bin, []string{"/usr/bin", "/usr/local/bin"})
+}
+
+func copyStaticFileToDirs(srcPath, bin string, unixBinDirs []string) (string, error) {
 	// nps web UI is embedded in the binary; no web/ files to copy.
 	binPath, _ := filepath.Abs(os.Args[0])
 	srcBin := filepath.Join(srcPath, bin)
@@ -296,13 +300,15 @@ func copyStaticFile(srcPath, bin string) (string, error) {
 		return "", fmt.Errorf("更新包中未找到可执行文件 %s: %w", srcBin, err)
 	}
 	if !common.IsWindows() {
-		if _, err := copyFile(srcBin, "/usr/bin/"+bin); err != nil {
-			if _, err := copyFile(srcBin, "/usr/local/bin/"+bin); err != nil {
-				return "", err
+		var err error
+		for _, dir := range unixBinDirs {
+			binPath = filepath.Join(dir, bin)
+			if _, err = copyFile(srcBin, binPath); err == nil {
+				break
 			}
-			binPath = "/usr/local/bin/" + bin
-		} else {
-			binPath = "/usr/bin/" + bin
+		}
+		if err != nil {
+			return "", err
 		}
 	} else {
 		destBin := filepath.Join(common.GetAppPath(), bin+".exe")
@@ -432,7 +438,7 @@ func replaceExecutable(srcBin, destBin string) error {
 	return nil
 }
 
-func InstallNpc() {
+func InstallNpc() string {
 	path := common.GetInstallPath()
 	if !common.FileExists(path) {
 		err := os.Mkdir(path, 0755)
@@ -440,9 +446,11 @@ func InstallNpc() {
 			log.Fatal(err)
 		}
 	}
-	if _, err := copyStaticFile(common.GetAppPath(), "npc"); err != nil {
+	binPath, err := copyStaticFile(common.GetAppPath(), "npc")
+	if err != nil {
 		log.Fatalln(err)
 	}
+	return binPath
 }
 
 func InstallNps() string {

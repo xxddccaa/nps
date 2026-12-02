@@ -182,8 +182,14 @@ func main() {
 			}
 			service.Control(s, "stop")
 			service.Control(s, "uninstall")
-			install.InstallNpc()
-			err := service.Control(s, os.Args[1])
+			binPath := install.InstallNpc()
+			svcConfig.Executable = binPath
+			s, err := service.New(prg, svcConfig)
+			if err != nil {
+				logs.Error(err)
+				return
+			}
+			err = service.Control(s, os.Args[1])
 			if err != nil {
 				logs.Error("Valid actions: %q\n%s", service.ControlAction, err.Error())
 			}
@@ -513,8 +519,14 @@ func systemPro(flag string, serAddr string, vkey string, tls bool) {
 		logs.SetLogFuncCallDepth(3)
 		logs.SetLogger(logs.AdapterFile, `{"level":`+*logLevel+`,"filename":"`+*logPath+`","daily":false,"maxlines":100000,"color":true}`)
 
-		install.InstallNpc()
-		err := service.Control(s, "install")
+		binPath := install.InstallNpc()
+		svcConfig.Executable = binPath
+		s, err := service.New(prg, svcConfig)
+		if err != nil {
+			fmt.Println("隧道["+vkey+"]安装到系统服务失败", err)
+			return
+		}
+		err = service.Control(s, "install")
 		if err != nil {
 			fmt.Println("隧道["+vkey+"]安装到系统服务失败", err)
 			return
