@@ -398,7 +398,7 @@ func (d *bufDequeue) pushHead(val unsafe.Pointer) bool {
 		}
 	}
 	// The head slot is free, so we own it.
-	*slot = val
+	atomic.StorePointer(slot, val)
 	return true
 }
 
