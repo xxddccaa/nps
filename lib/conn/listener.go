@@ -21,6 +21,13 @@ type ManagedListener struct {
 
 // ListenAndProcess listens on addr and serves connections with f until Close.
 func (m *ManagedListener) ListenAndProcess(addr string, f func(c net.Conn)) error {
+	return m.ListenAndProcessBound(addr, nil, f)
+}
+
+// ListenAndProcessBound is ListenAndProcess that calls bound, if not nil,
+// once the listener exists and before the first Accept. It is never called
+// when listening fails or Close came first.
+func (m *ManagedListener) ListenAndProcessBound(addr string, bound func(), f func(c net.Conn)) error {
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -33,6 +40,9 @@ func (m *ManagedListener) ListenAndProcess(addr string, f func(c net.Conn)) erro
 	}
 	m.l = l
 	m.mu.Unlock()
+	if bound != nil {
+		bound()
+	}
 	Accept(l, f)
 	return nil
 }

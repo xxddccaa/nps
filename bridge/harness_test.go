@@ -54,6 +54,8 @@ type testBridge struct {
 	*Bridge
 	mu     sync.Mutex
 	opened []*file.Tunnel
+	// openErr, when set, is the start result reported for every opened task.
+	openErr error
 }
 
 func newTestBridge(t *testing.T) *testBridge {
@@ -68,10 +70,12 @@ func newTestBridgeWithRunList(t *testing.T, runList *sync.Map) *testBridge {
 	go func() {
 		for {
 			select {
-			case tl := <-tb.OpenTask:
+			case req := <-tb.OpenTask:
 				tb.mu.Lock()
-				tb.opened = append(tb.opened, tl)
+				tb.opened = append(tb.opened, req.Task)
+				err := tb.openErr
 				tb.mu.Unlock()
+				req.Result <- err
 			case <-tb.CloseTask:
 			case <-tb.CloseClient:
 			case <-tb.SecretChan:

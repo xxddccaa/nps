@@ -64,6 +64,10 @@ func NewUdpModeServer(bridge *bridge.Bridge, task *file.Tunnel) *UdpModeServer {
 
 // Start 启动 UDP 监听，主循环只负责快速收包并分发，不做任何耗时操作。
 func (s *UdpModeServer) Start() error {
+	return s.StartNotify(nil)
+}
+
+func (s *UdpModeServer) StartNotify(bound func()) error {
 	var err error
 	if s.task.ServerIp == "" {
 		s.task.ServerIp = "0.0.0.0"
@@ -82,6 +86,9 @@ func (s *UdpModeServer) Start() error {
 	}
 	s.listener = l
 	s.mu.Unlock()
+	if bound != nil {
+		bound()
+	}
 	go s.sweeper()
 	for {
 		buf := common.BufPoolUdp.Get().([]byte)

@@ -47,12 +47,19 @@ func NewClient(t, f *nps_mux.Mux, s *conn.Conn, vs string) *Client {
 	}
 }
 
+// OpenTaskRequest asks the server to start a tunnel's listener. Result must
+// be buffered so the server never blocks while answering.
+type OpenTaskRequest struct {
+	Task   *file.Tunnel
+	Result chan error
+}
+
 type Bridge struct {
 	TunnelPort     int //通信隧道端口
 	Client         sync.Map
 	Register       sync.Map
 	tunnelType     string //bridge type kcp or tcp
-	OpenTask       chan *file.Tunnel
+	OpenTask       chan *OpenTaskRequest
 	CloseTask      chan *file.Tunnel
 	CloseClient    chan int
 	SecretChan     chan *conn.Secret
@@ -64,13 +71,21 @@ func NewTunnel(tunnelPort int, tunnelType string, runList *sync.Map, disconnectT
 	return &Bridge{
 		TunnelPort:     tunnelPort,
 		tunnelType:     tunnelType,
-		OpenTask:       make(chan *file.Tunnel),
+		OpenTask:       make(chan *OpenTaskRequest),
 		CloseTask:      make(chan *file.Tunnel),
 		CloseClient:    make(chan int),
 		SecretChan:     make(chan *conn.Secret),
 		runList:        runList,
 		disconnectTime: disconnectTime,
 	}
+}
+
+// openTask hands tl to the server and waits for its answer, so npc is only
+// told "ok" once the listener is really bound.
+func (s *Bridge) openTask(tl *file.Tunnel) error {
+	req := &OpenTaskRequest{Task: tl, Result: make(chan error, 1)}
+	s.OpenTask <- req
+	return <-req.Result
 }
 
 func (s *Bridge) StartTunnel() error {
@@ -743,11 +758,17 @@ loop:
 							break loop
 						}
 						if b := tool.TestServerPort(tl.Port, tl.Mode); !b && t.Mode != "secret" && t.Mode != "p2p" {
+							file.GetDb().DelTask(tl.Id)
 							fail = true
 							c.WriteAddFail()
 							break loop
-						} else {
-							s.OpenTask <- tl
+						}
+						if err := s.openTask(tl); err != nil {
+							logs.Warn("npc task on port %d not started: %v", tl.Port, err)
+							file.GetDb().DelTask(tl.Id)
+							fail = true
+							c.WriteAddFail()
+							break loop
 						}
 					}
 					c.WriteAddOk()

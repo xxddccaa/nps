@@ -20,6 +20,14 @@ type Service interface {
 	Close() error
 }
 
+// BindNotifier is implemented by services that bind their own listener in
+// Start, which then blocks serving it. StartNotify is Start that calls bound
+// once the listener is bound; if binding fails it returns the error without
+// calling bound.
+type BindNotifier interface {
+	StartNotify(bound func()) error
+}
+
 type NetBridge interface {
 	SendLinkInfo(clientId int, link *conn.Link, t *file.Tunnel) (target net.Conn, err error)
 }

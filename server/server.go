@@ -65,8 +65,8 @@ func InitFromCsv() {
 func DealBridgeTask() {
 	for {
 		select {
-		case t := <-Bridge.OpenTask:
-			StartTask(t.Id)
+		case req := <-Bridge.OpenTask:
+			req.Result <- StartTask(req.Task.Id)
 		case t := <-Bridge.CloseTask:
 			StopServer(t.Id)
 		case id := <-Bridge.CloseClient:
@@ -258,18 +258,67 @@ func AddTask(t *file.Tunnel) error {
 		logs.Info("tunnel task %s start mode：%s port %d", t.Remark, t.Mode, t.Port)
 		//RunList[t.Id] = svr
 		RunList.Store(t.Id, svr)
-		go func() {
-			if err := svr.Start(); err != nil {
-				logs.Error("clientId %d taskId %d start error %s", t.Client.Id, t.Id, err)
-				//delete(RunList, t.Id)
-				RunList.Delete(t.Id)
-				return
-			}
-		}()
+		if err := startService(t, svr); err != nil {
+			logs.Error("clientId %d taskId %d start error %s", t.Client.Id, t.Id, err)
+			RunList.Delete(t.Id)
+			return err
+		}
 	} else {
 		return errors.New("the mode is not correct")
 	}
 	return nil
+}
+
+// bindWaitTimeout only guards against a Start that never reports; binding an
+// address is immediate, so reaching it means the service is stuck.
+const bindWaitTimeout = 10 * time.Second
+
+// startService runs svr in the background. Services that bind their own
+// listener are waited for until it is bound, so a bind failure (a ServerIp
+// that is not a local address, a port taken after the pre-check) reaches the
+// caller instead of vanishing in the goroutine.
+func startService(t *file.Tunnel, svr proxy.Service) error {
+	n, ok := svr.(proxy.BindNotifier)
+	if !ok {
+		go func() {
+			if err := svr.Start(); err != nil {
+				logs.Error("clientId %d taskId %d start error %s", t.Client.Id, t.Id, err)
+				RunList.Delete(t.Id)
+			}
+		}()
+		return nil
+	}
+	bound := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		err := n.StartNotify(func() { close(bound) })
+		done <- err
+		select {
+		case <-bound:
+			if err != nil {
+				logs.Error("clientId %d taskId %d stopped with error %s", t.Client.Id, t.Id, err)
+				RunList.Delete(t.Id)
+			}
+		default:
+		}
+	}()
+	select {
+	case <-bound:
+		return nil
+	case err := <-done:
+		select {
+		case <-bound:
+			return nil
+		default:
+		}
+		if err == nil {
+			err = errors.New("the service stopped before it was bound")
+		}
+		return err
+	case <-time.After(bindWaitTimeout):
+		svr.Close()
+		return errors.New("timed out waiting for the listener to bind")
+	}
 }
 
 // ensureTaskPort 为未指定服务端端口的隧道自动分配一个可用端口（#144）。

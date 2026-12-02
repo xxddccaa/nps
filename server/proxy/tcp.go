@@ -37,7 +37,11 @@ func NewTunnelModeServer(process process, bridge NetBridge, task *file.Tunnel) *
 
 // 开始
 func (s *TunnelModeServer) Start() error {
-	return s.listener.ListenAndProcess(s.task.ServerIp+":"+strconv.Itoa(s.task.Port), func(c net.Conn) {
+	return s.StartNotify(nil)
+}
+
+func (s *TunnelModeServer) StartNotify(bound func()) error {
+	return s.listener.ListenAndProcessBound(s.task.ServerIp+":"+strconv.Itoa(s.task.Port), bound, func(c net.Conn) {
 		if err := s.CheckFlowAndConnNum(s.task.Client); err != nil {
 			logs.Warn("client id %d, task id %d,error %s, when tcp connection", s.task.Client.Id, s.task.Id, err.Error())
 			c.Close()

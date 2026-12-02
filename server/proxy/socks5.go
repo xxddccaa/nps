@@ -504,7 +504,11 @@ func (s *Sock5ModeServer) Auth(c net.Conn) error {
 
 // start
 func (s *Sock5ModeServer) Start() error {
-	return s.listener.ListenAndProcess(s.task.ServerIp+":"+strconv.Itoa(s.task.Port), func(c net.Conn) {
+	return s.StartNotify(nil)
+}
+
+func (s *Sock5ModeServer) StartNotify(bound func()) error {
+	return s.listener.ListenAndProcessBound(s.task.ServerIp+":"+strconv.Itoa(s.task.Port), bound, func(c net.Conn) {
 		if err := s.CheckFlowAndConnNum(s.task.Client); err != nil {
 			logs.Warn("client id %d, task id %d, error %s, when socks5 connection", s.task.Client.Id, s.task.Id, err.Error())
 			c.Close()
