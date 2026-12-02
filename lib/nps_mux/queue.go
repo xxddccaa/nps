@@ -119,7 +119,11 @@ func (Self *priorityQueue) TryPop() (packager *muxPackager) {
 }
 
 func (Self *priorityQueue) Stop() {
+	// Pop checks stop and calls Wait under cond.L; storing under the same lock
+	// keeps a Stop between that check and Wait from being lost.
+	Self.cond.L.Lock()
 	Self.stop = true
+	Self.cond.L.Unlock()
 	Self.cond.Broadcast()
 }
 
@@ -183,7 +187,11 @@ func (Self *connQueue) TryPop() (connection *conn) {
 }
 
 func (Self *connQueue) Stop() {
+	// Pop checks stop and calls Wait under cond.L; storing under the same lock
+	// keeps a Stop between that check and Wait from being lost.
+	Self.cond.L.Lock()
 	Self.stop = true
+	Self.cond.L.Unlock()
 	Self.cond.Broadcast()
 }
 

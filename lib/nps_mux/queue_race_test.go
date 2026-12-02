@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -77,4 +78,46 @@ func hammerBufChain(t *testing.T, initSize int) {
 func TestBufChainConcurrentPushPop(t *testing.T) {
 	// Large enough that the chain never grows: isolates the slot hand-off.
 	hammerBufChain(t, 1<<14)
+}
+
+const queueTestBound = 20 * time.Second
+
+// Pop checks stop and then calls Wait while holding cond.L. If Stop did not
+// take the same lock, a Stop landing between those two steps would broadcast to
+// nobody and leave that Pop asleep forever.
+func TestQueueStopSerializesWithWaiters(t *testing.T) {
+	var pq priorityQueue
+	pq.New()
+	var cq connQueue
+	cq.New()
+	cases := []struct {
+		name string
+		lock sync.Locker
+		stop func()
+	}{
+		{"priorityQueue", pq.cond.L, pq.Stop},
+		{"connQueue", cq.cond.L, cq.Stop},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.lock.Lock()
+			done := make(chan struct{})
+			go func() {
+				tc.stop()
+				close(done)
+			}()
+			select {
+			case <-done:
+				tc.lock.Unlock()
+				t.Fatal("Stop completed while a waiter held cond.L")
+			case <-time.After(100 * time.Millisecond):
+			}
+			tc.lock.Unlock()
+			select {
+			case <-done:
+			case <-time.After(queueTestBound):
+				t.Fatal("Stop did not complete after cond.L was released")
+			}
+		})
+	}
 }
