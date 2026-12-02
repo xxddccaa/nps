@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ehang.io/nps/lib/common"
@@ -34,7 +35,7 @@ const (
 type PortMux struct {
 	net.Listener
 	port        int
-	isClose     bool
+	isClose     atomic.Bool
 	done        chan struct{}  // 关闭时触发 process() 退出，避免 send on closed channel
 	wg          sync.WaitGroup // 跟踪 in-flight process()，保证 Close() 关闭 conn channel 前全部退出
 	managerHost string
@@ -159,10 +160,9 @@ func (pMux *PortMux) process(conn net.Conn) {
 }
 
 func (pMux *PortMux) Close() error {
-	if pMux.isClose {
+	if !pMux.isClose.CompareAndSwap(false, true) {
 		return errors.New("the port pmux has closed")
 	}
-	pMux.isClose = true
 	_ = pMux.Listener.Close() // 停止接收新连接，触发 accept 协程退出
 	close(pMux.done)          // 唤醒 in-flight process()
 	pMux.wg.Wait()            // 等待所有 process() 退出后再 close conn channel

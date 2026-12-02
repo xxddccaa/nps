@@ -1,15 +1,15 @@
 package pmux
 
 import (
-	"errors"
 	"net"
+	"sync/atomic"
 )
 
 type PortListener struct {
 	net.Listener
 	connCh  chan *PortConn
 	addr    net.Addr
-	isClose bool
+	isClose atomic.Bool
 	done    chan struct{}
 }
 
@@ -21,26 +21,27 @@ func NewPortListener(connCh chan *PortConn, addr net.Addr) *PortListener {
 	}
 }
 
+// Accept reports a closed listener as net.ErrClosed because the accept loop in
+// lib/conn only stops on that error; any other error makes it retry forever.
 func (pListener *PortListener) Accept() (net.Conn, error) {
-	if pListener.isClose {
-		return nil, errors.New("the listener has closed")
+	if pListener.isClose.Load() {
+		return nil, net.ErrClosed
 	}
 	select {
 	case <-pListener.done:
-		return nil, errors.New("the listener has closed")
+		return nil, net.ErrClosed
 	case conn := <-pListener.connCh:
 		if conn != nil {
 			return conn, nil
 		}
-		return nil, errors.New("the listener has closed")
+		return nil, net.ErrClosed
 	}
 }
 
 func (pListener *PortListener) Close() error {
-	if pListener.isClose {
-		return errors.New("the listener has closed")
+	if !pListener.isClose.CompareAndSwap(false, true) {
+		return net.ErrClosed
 	}
-	pListener.isClose = true
 	close(pListener.done)
 	return nil
 }

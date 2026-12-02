@@ -69,7 +69,7 @@ func Accept(l net.Listener, f func(c net.Conn)) {
 	for {
 		c, err := l.Accept()
 		if err != nil {
-			if strings.Contains(err.Error(), "use of closed network connection") {
+			if errors.Is(err, net.ErrClosed) || strings.Contains(err.Error(), "use of closed network connection") {
 				break
 			}
 			if strings.Contains(err.Error(), "the mux has closed") {
