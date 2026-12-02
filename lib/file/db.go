@@ -1,9 +1,9 @@
 package file
 
 import (
-	"crypto/md5"
 	"errors"
 	"fmt"
+	"html"
 	"math"
 	"net/http"
 	"strings"
@@ -75,11 +75,15 @@ func paginateClients(all []*Client, start, length int) ([]*Client, int) {
 	return all[start:end], cnt
 }
 
+func matchesCredentialDigest(stored, digest string) bool {
+	return stored != "" && crypt.Md5(html.UnescapeString(stored)) == digest
+}
+
 func (s *DbUtils) GetIdByVerifyKey(vKey string, addr string) (id int, err error) {
 	var exist bool
 	s.JsonDb.Clients.Range(func(key, value interface{}) bool {
 		v := value.(*Client)
-		if common.Getverifyval(v.VerifyKey) == vKey && v.Status {
+		if v.Status && matchesCredentialDigest(v.VerifyKey, vKey) {
 			v.Addr = common.GetIpByAddr(addr)
 			id = v.Id
 			exist = true
@@ -171,7 +175,7 @@ func (s *DbUtils) hasPersistedTaskLocked() bool {
 func (s *DbUtils) GetTaskByMd5Password(p string, modes ...string) (t *Tunnel) {
 	s.JsonDb.Tasks.Range(func(key, value interface{}) bool {
 		v := value.(*Tunnel)
-		if v.Password == "" || crypt.Md5(v.Password) != p {
+		if !matchesCredentialDigest(v.Password, p) {
 			return true
 		}
 		for _, m := range modes {
@@ -474,28 +478,18 @@ func (s *DbUtils) GetGlobal() (c *Glob) {
 }
 
 func (s *DbUtils) GetClientIdByVkey(vkey string) (id int, err error) {
-	var exist bool
-	s.JsonDb.Clients.Range(func(key, value interface{}) bool {
-		v := value.(*Client)
-		if crypt.Md5(v.VerifyKey) == vkey {
-			exist = true
-			id = v.Id
-			return false
-		}
-		return true
-	})
-	if exist {
-		return
+	client, err := s.GetClientByVkey(vkey)
+	if err != nil {
+		return 0, err
 	}
-	err = errors.New("未找到客户端")
-	return
+	return client.Id, nil
 }
 
 func (s *DbUtils) GetClientByVkey(vkey string) (c *Client, err error) {
 	var exist bool
 	s.JsonDb.Clients.Range(func(key, value interface{}) bool {
 		v := value.(*Client)
-		if fmt.Sprintf("%x", md5.Sum([]byte(v.VerifyKey))) == vkey {
+		if matchesCredentialDigest(v.VerifyKey, vkey) {
 			exist = true
 			c = v
 			return false

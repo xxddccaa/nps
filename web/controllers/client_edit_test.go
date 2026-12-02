@@ -60,6 +60,14 @@ func TestClientEditCanUpdatePasswordWithoutResubmittingUsername(t *testing.T) {
 	}
 }
 
+func TestClientEditRejectsEmptyVkey(t *testing.T) {
+	client := newClient(t, "keep-vkey", "", "")
+	result := ajax(t, loginAdmin(t), "/client/edit", url.Values{"id": {strconv.Itoa(client.Id)}, "vkey": {""}, "remark": {"changed"}})
+	if result.Status(t) != 0 || client.VerifyKey != "keep-vkey" || client.Remark == "changed" {
+		t.Fatal("clearing the vkey must reject the entire edit")
+	}
+}
+
 func TestClientEditExplicitEmptyFieldsStillClearValues(t *testing.T) {
 	client := newClient(t, "partial-clear", "partial-clear", "before")
 	client.Remark = "before"

@@ -64,6 +64,10 @@ type Client struct {
 	sync.RWMutex
 }
 
+func (c *Client) MatchesIPWhitePassword(password string) bool {
+	return password != "" && c.IpWhitePass == html.EscapeString(password)
+}
+
 func NewClient(vKey string, noStore bool, noDisplay bool) *Client {
 	return &Client{
 		Cnf:       new(Config),

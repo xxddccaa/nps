@@ -219,7 +219,7 @@
             }
             console.log(xhr.response)
         })
-        xhr.open("post", "/authIp?pass=" + pwd)
+        xhr.open("post", "/authIp?pass=" + encodeURIComponent(pwd))
         xhr.send()
     }
 </script>

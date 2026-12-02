@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -81,18 +82,17 @@ func CopyBuffer(dst io.Writer, src io.Reader, flow *file.Flow, task *file.Tunnel
 						pass := ""
 						parts := strings.Split(firstLine, " ")
 						if len(parts) > 1 {
-							path := parts[1]
-							if strings.Contains(path, "/authIp?pass=") {
-								pass = strings.ReplaceAll(path, "/authIp?pass=", "")
+							if uri, err := url.ParseRequestURI(parts[1]); err == nil && uri.Path == "/authIp" {
+								pass = uri.Query().Get("pass")
 							}
 						}
-						if pass == task.Client.IpWhitePass {
+						if task.Client.MatchesIPWhitePassword(pass) {
 							task.Client.IpWhiteList = append(task.Client.IpWhiteList, ip)
 							file.GetDb().UpdateClient(task.Client)
-							logs.Info("客户端IP白名单认证授权成功:vkey [%s] ip [%s] password [%s]", task.Client.VerifyKey, ip, pass)
+							logs.Info("客户端IP白名单认证授权成功:client [%d] ip [%s]", task.Client.Id, ip)
 							jsonBytes, err = json.Marshal(map[string]interface{}{"success": true, "message": "授权成功"})
 						} else {
-							logs.Error("客户端IP白名单认证授权密码错误:vkey [%s] ip [%s] password [%s]", task.Client.VerifyKey, ip, pass)
+							logs.Error("客户端IP白名单认证授权密码错误:client [%d] ip [%s]", task.Client.Id, ip)
 							jsonBytes, err = json.Marshal(map[string]interface{}{"success": false, "message": "密码错误"})
 						}
 						response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(jsonBytes), jsonBytes)

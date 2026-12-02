@@ -56,7 +56,7 @@ func (s *AuthController) IpWhiteAuth() {
 
 	vkey := s.getEscapeString("vkey")
 	ip := s.getEscapeString("ip")
-	password := s.getEscapeString("pass")
+	password := s.GetString("pass")
 
 	if vkey == "" || password == "" {
 		s.Data["json"] = map[string]interface{}{"success": false, "message": "参数错误"}
@@ -74,14 +74,14 @@ func (s *AuthController) IpWhiteAuth() {
 	if err != nil {
 		s.Data["json"] = map[string]interface{}{"success": false, "message": "客户端密钥错误"}
 		s.ServeJSON()
-		logs.Error("客户端IP白名单认证失败,客户端密钥错误:vkey [%s] ip [%s] password [%s]", vkey, ip, password)
+		logs.Error("客户端IP白名单认证失败,客户端密钥错误:ip [%s]", ip)
 		return
 	}
 
-	if c.IpWhitePass != password {
+	if !c.MatchesIPWhitePassword(password) {
 		s.Data["json"] = map[string]interface{}{"success": false, "message": "授权密码错误"}
 		s.ServeJSON()
-		logs.Error("客户端IP白名单认证失败,授权密码错误:vkey [%s] ip [%s] password [%s]", vkey, ip, password)
+		logs.Error("客户端IP白名单认证失败,授权密码错误:client [%d] ip [%s]", c.Id, ip)
 		return
 	}
 
@@ -101,7 +101,7 @@ func (s *AuthController) IpWhiteAuth() {
 	s.Data["json"] = map[string]interface{}{"success": true, "message": "授权成功"}
 	s.ServeJSON()
 
-	logs.Info("客户端IP白名单认证授权成功:vkey [%s] ip [%s] password [%s]", vkey, ip, password)
+	logs.Info("客户端IP白名单认证授权成功:client [%d] ip [%s]", c.Id, ip)
 
 }
 

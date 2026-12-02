@@ -39,6 +39,7 @@
     </div>
 </div>
 
+<script src="{{.web_base_url}}/static/js/client-command.js?v={{.version}}"></script>
 <script>
     /*bootstrap table*/
     $('#table').bootstrapTable({
@@ -90,9 +91,9 @@
                 + '<b langtag="word-createtime"></b>: ' + row.CreateTime + '&emsp;<br/>'
                 + '<b langtag="word-lastonlinetime"></b>: ' + row.LastOnlineTime + '&emsp;<br/>'
                 + '<b langtag="word-expiretime"></b>: ' + (row.ExpireTime || '<span langtag="info-unrestricted"></span>') + '&emsp;<br/><br/>'
-                + '<b langtag="word-quicklycommand"></b>: <span>' + encodeToBase64(row.Remark +'|'+'{{.ip}}:{{.p}}|' + row.VerifyKey + '|false')   + '</span>&emsp;<button class="copy btn btn-info btn-xs" onclick="copyCommand(this)" data-clipboard-text="" langtag="word-copy"></button><br/>'
+                + '<b langtag="word-quicklycommand"></b>: <span>' + quickClientCommand(row, '{{.ip}}:{{.p}}', false) + '</span>&emsp;<button class="copy btn btn-info btn-xs" onclick="copyCommand(this)" data-clipboard-text="" langtag="word-copy"></button><br/>'
                 {{if .tls_enable}}
-                + '<b langtag="word-tlsquicklycommand"></b>: <span>' + encodeToBase64(row.Remark +'|'+'{{.ip}}:{{.tls_p}}|' + row.VerifyKey + '|true')   + '</span>&emsp;<button class="copy btn btn-info btn-xs" onclick="copyCommand(this)" data-clipboard-text="" langtag="word-copy"></button><br/>'
+                + '<b langtag="word-tlsquicklycommand"></b>: <span>' + quickClientCommand(row, '{{.ip}}:{{.tls_p}}', true) + '</span>&emsp;<button class="copy btn btn-info btn-xs" onclick="copyCommand(this)" data-clipboard-text="" langtag="word-copy"></button><br/>'
                 {{end}}
                 + '<b langtag="word-commandclient"></b>: ' + "<code>{{.win}} -server={{.ip}}:{{.p}} -vkey=" + row.VerifyKey + " -type=" +{{.bridgeType}} +"</code><button class=\"copy btn btn-info btn-xs\" onclick=\"copyCommand(this)\" data-clipboard-text=\"\" langtag=\"word-copy\"></button><br/>"
                 {{if .tls_enable}}
@@ -256,11 +257,6 @@
             }
         ]
     });
-
-    function encodeToBase64(str){
-        const utf8Str = unescape(encodeURIComponent("nps:"+str));
-        return btoa(utf8Str);
-    }
 
     function copyCommand(data) {
         data.setAttribute("data-clipboard-text", data.previousElementSibling.textContent)

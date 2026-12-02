@@ -160,6 +160,10 @@ func (s *ClientController) Edit() {
 			previousRateLimit := c.RateLimit
 			if s.GetSession("isAdmin").(bool) {
 				vkey := escapeInput("vkey", c.VerifyKey)
+				if vkey == "" {
+					s.AjaxErr("vkey is required")
+					return
+				}
 				if !file.GetDb().VerifyVkey(vkey, c.Id) {
 					s.AjaxErr("Vkey duplicate, please reset")
 					return

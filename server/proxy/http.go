@@ -214,25 +214,23 @@ reset:
 		if common.IsAuthIp(c.RemoteAddr().String(), host.Client.VerifyKey, host.Client.IpWhiteList) {
 
 			if r.URL.Path == "/authIp" {
-				rawQuery := r.URL.RawQuery
+				query := r.URL.Query()
 
 				var jsonBytes []byte
 				ip := common.GetIpByAddr(c.RemoteAddr().String())
 
-				if strings.Contains(rawQuery, "pass=") {
-					// 截取 = 后面的值
-					pass := strings.Split(rawQuery, "pass=")[1]
-					if pass == host.Client.IpWhitePass {
+				if query.Has("pass") {
+					if host.Client.MatchesIPWhitePassword(query.Get("pass")) {
 						host.Client.IpWhiteList = append(host.Client.IpWhiteList, ip)
 						file.GetDb().UpdateClient(host.Client)
-						logs.Info("客户端IP白名单认证授权成功:vkey [%s] ip [%s] password [%s]", host.Client.VerifyKey, ip, pass)
+						logs.Info("客户端IP白名单认证授权成功:client [%d] ip [%s]", host.Client.Id, ip)
 						jsonBytes, err = json.Marshal(map[string]interface{}{"success": true, "message": "授权成功"})
 					} else {
-						logs.Error("客户端IP白名单认证授权密码错误:vkey [%s] ip [%s] password [%s]", host.Client.VerifyKey, ip, pass)
+						logs.Error("客户端IP白名单认证授权密码错误:client [%d] ip [%s]", host.Client.Id, ip)
 						jsonBytes, err = json.Marshal(map[string]interface{}{"success": false, "message": "密码错误"})
 					}
 				} else {
-					logs.Error("客户端IP白名单认证授权密码错误:vkey [%s] ip [%s]", host.Client.VerifyKey, ip)
+					logs.Error("客户端IP白名单认证授权密码错误:client [%d] ip [%s]", host.Client.Id, ip)
 					jsonBytes, err = json.Marshal(map[string]interface{}{"success": false, "message": "参数错误"})
 				}
 				failResp = httpResponse("200 OK", "application/json", jsonBytes)

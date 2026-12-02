@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"strconv"
@@ -487,7 +488,7 @@ func (s *Sock5ModeServer) Auth(c net.Conn) error {
 			ok = true
 		}
 	} else {
-		ok = string(user) == s.task.Client.Cnf.U && string(pass) == s.task.Client.Cnf.P
+		ok = string(user) == html.UnescapeString(s.task.Client.Cnf.U) && string(pass) == html.UnescapeString(s.task.Client.Cnf.P)
 	}
 
 	if ok {

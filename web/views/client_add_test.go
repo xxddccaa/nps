@@ -59,12 +59,6 @@ func TestAddedClientUsesReturnedIdAndStoredCredentials(testingContext *testing.T
 		}
 		testingContext.Run(name, func(testingContext *testing.T) {
 			_, document := renderClientAdd(testingContext, tlsEnabled)
-			var script strings.Builder
-			walkElements(document, func(element *html.Node) {
-				if element.Data == "script" && attribute(element, "src") == "" {
-					script.WriteString(elementText(element))
-				}
-			})
 			var result struct {
 				Requests int
 				Method   string
@@ -74,7 +68,7 @@ func TestAddedClientUsesReturnedIdAndStoredCredentials(testingContext *testing.T
 				Shown    bool
 				Commands []string
 			}
-			runJavaScript(testingContext, script.String(), `
+			runJavaScript(testingContext, clientPageScript(testingContext, document), `
 const requests = [];
 const commands = [];
 const container = {appendChild: node => commands.push(node.textContent)};
@@ -108,7 +102,7 @@ const handled = sandbox.showAddedClient({status: 1, id: 42});
 const request = requests[0];
 if (request) {
     request.success({code: 1, data: {
-        Id: 42, Remark: '测试客户端', VerifyKey: 'stored-vkey'
+        Id: 42, Remark: '测试客户端', VerifyKey: 'stored&amp;vkey'
     }});
 }
 process.stdout.write(JSON.stringify({
@@ -120,7 +114,7 @@ process.stdout.write(JSON.stringify({
 				testingContext.Fatalf("invalid added-client flow: %+v", result)
 			}
 			joined := strings.Join(result.Commands, "\n")
-			if !strings.Contains(joined, "npc -server=example.com:8024 -vkey=stored-vkey -type=tcp") {
+			if !strings.Contains(joined, "npc -server=example.com:8024 -vkey=stored&vkey -type=tcp") {
 				testingContext.Errorf("commands %q do not contain the npc command", joined)
 			}
 			var quickCommand string
@@ -130,7 +124,7 @@ process.stdout.write(JSON.stringify({
 					break
 				}
 			}
-			if quickCommand != "nps:测试客户端|example.com:8024|stored-vkey|false" {
+			if quickCommand != "nps:测试客户端|example.com:8024|stored&vkey|false" {
 				testingContext.Errorf("quick command=%q", quickCommand)
 			}
 			hasTLS := strings.Contains(joined, "-tls_enable=true")

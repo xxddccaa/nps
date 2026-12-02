@@ -31,9 +31,21 @@ func renderClientScript(testingContext *testing.T, tlsEnabled bool) string {
 	if err != nil {
 		testingContext.Fatal(err)
 	}
+	return clientPageScript(testingContext, document)
+}
+
+func clientPageScript(t *testing.T, document *html.Node) string {
+	t.Helper()
 	var script strings.Builder
 	walkElements(document, func(element *html.Node) {
 		if element.Data == "script" {
+			if strings.Contains(attribute(element, "src"), "/static/js/client-command.js?") {
+				content, err := os.ReadFile("../static/js/client-command.js")
+				if err != nil {
+					t.Fatal(err)
+				}
+				script.Write(content)
+			}
 			script.WriteString(elementText(element))
 		}
 	})
@@ -72,7 +84,7 @@ const markup = tableOptions.detailFormatter(0, {
     MaxConn: 10, NowConn: 1, Flow: {FlowLimit: 100}, RateLimit: 0, MaxTunnelNum: 5,
     WebUserName: '', WebPassword: '', Cnf: {U: '', P: ''}, ConfigConnAllow: true,
     IpWhite: '', IpWhitePass: '', IpWhiteList: '', BlackIpList: '', CreateTime: '',
-    LastOnlineTime: '', ExpireTime: '', Remark: '测试客户端', VerifyKey: 'test-vkey'
+    LastOnlineTime: '', ExpireTime: '', Remark: '测试客户端', VerifyKey: 'test&amp;vkey'
 }, null);
 let copied;
 sandbox.copyCommand({
@@ -146,18 +158,18 @@ func TestClientCommandVisibilityAndTranslations(testingContext *testing.T) {
 				}
 			}
 			quickCommand, err := base64.StdEncoding.DecodeString(commands["word-quicklycommand"])
-			if err != nil || string(quickCommand) != "nps:测试客户端|example.com:8024|test-vkey|false" {
+			if err != nil || string(quickCommand) != "nps:测试客户端|example.com:8024|test&vkey|false" {
 				testingContext.Errorf("plain quick command: %q, %v", quickCommand, err)
 			}
-			if commands["word-commandclient"] != "npc -server=example.com:8024 -vkey=test-vkey -type=tcp" {
+			if commands["word-commandclient"] != "npc -server=example.com:8024 -vkey=test&vkey -type=tcp" {
 				testingContext.Errorf("plain command: %q", commands["word-commandclient"])
 			}
 			if tlsEnabled {
 				tlsCommand, err := base64.StdEncoding.DecodeString(commands["word-tlsquicklycommand"])
-				if err != nil || string(tlsCommand) != "nps:测试客户端|example.com:8025|test-vkey|true" {
+				if err != nil || string(tlsCommand) != "nps:测试客户端|example.com:8025|test&vkey|true" {
 					testingContext.Errorf("TLS quick command: %q, %v", tlsCommand, err)
 				}
-				if commands["word-commandclient-tls"] != "npc -server=example.com:8025 -vkey=test-vkey -tls_enable=true" {
+				if commands["word-commandclient-tls"] != "npc -server=example.com:8025 -vkey=test&vkey -tls_enable=true" {
 					testingContext.Errorf("TLS command: %q", commands["word-commandclient-tls"])
 				}
 			}

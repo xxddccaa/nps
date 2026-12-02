@@ -1,10 +1,40 @@
 package file
 
 import (
+	"html"
 	"testing"
 
 	"ehang.io/nps/lib/crypt"
 )
+
+func TestStoredCredentialDigests(t *testing.T) {
+	db := newTestDb(t)
+	const original = `key&<>"'&amp;`
+	stored := html.EscapeString(original)
+	client := &Client{Id: 1, VerifyKey: stored, Status: true}
+	db.JsonDb.Clients.Store(client.Id, client)
+	check := func(input string, want bool) {
+		t.Helper()
+		digest := crypt.Md5(input)
+		_, bridgeErr := db.GetIdByVerifyKey(digest, "127.0.0.1:1")
+		_, statusErr := db.GetClientIdByVkey(digest)
+		_, lookupErr := db.GetClientByVkey(digest)
+		if (bridgeErr == nil) != want || (statusErr == nil) != want || (lookupErr == nil) != want {
+			t.Errorf("unexpected vkey match for %q, want %v", input, want)
+		}
+	}
+	check(original, true)
+	check(stored, false)
+	client.VerifyKey = ""
+	check("", false)
+	for _, mode := range []string{"secret", "p2p"} {
+		tunnel := &Tunnel{Id: 1, Mode: mode, Password: stored}
+		db.JsonDb.Tasks.Store(tunnel.Id, tunnel)
+		if db.GetTaskByMd5Password(crypt.Md5(original), mode) != tunnel || db.GetTaskByMd5Password(crypt.Md5(stored), mode) != nil {
+			t.Errorf("%s must match only the original password", mode)
+		}
+	}
+}
 
 // Secret/p2p visitors are matched by md5(password). Ordinary tcp/file tunnels
 // usually have no password, so md5("") used to reach them and bypass their

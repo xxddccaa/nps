@@ -3,9 +3,11 @@ package proxy
 import (
 	"bufio"
 	"errors"
+	"html"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,28 @@ import (
 )
 
 type failingBridge struct{}
+
+func TestIpWhitelistAcceptsOriginalPassword(t *testing.T) {
+	const domain = "password.errpage.test"
+	const password = `pw&<>"'+#&amp;`
+	storeHost(t, -7003, domain, true)
+	host, err := file.GetDb().GetHostById(-7003)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.Client.IpWhitePass = html.EscapeString(password)
+	t.Cleanup(func() {
+		file.GetDb().JsonDb.Clients.Delete(host.Client.Id)
+		if host.Client.Rate != nil {
+			host.Client.Rate.Stop()
+		}
+	})
+	server := NewHttp(nil, nil, 0, 0, false, 0)
+	response := serveHttp(t, server, "POST /authIp?pass="+url.QueryEscape(password)+" HTTP/1.1\r\nHost: "+domain+"\r\n\r\n")
+	if !strings.Contains(response, `"success":true`) {
+		t.Fatalf("whitelist response = %q", response)
+	}
+}
 
 func (failingBridge) SendLinkInfo(int, *conn.Link, *file.Tunnel) (net.Conn, error) {
 	return nil, errors.New("client offline")

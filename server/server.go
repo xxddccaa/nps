@@ -3,6 +3,7 @@ package server
 import (
 	"ehang.io/nps/lib/version"
 	"errors"
+	"html"
 	"math"
 	"os"
 	"strconv"
@@ -40,7 +41,7 @@ func InitFromCsv() {
 		if vkey == "123" {
 			logs.Warn("public_vkey is the well-known default 123: anyone can register clients and tunnels through the bridge. Set a random value or leave it empty in nps.conf")
 		}
-		c := file.NewClient(vkey, true, true)
+		c := file.NewClient(html.EscapeString(vkey), true, true)
 		file.GetDb().NewClient(c)
 		RunList.Store(c.Id, nil)
 		//RunList[c.Id] = nil

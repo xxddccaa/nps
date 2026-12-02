@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/base64"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -192,14 +193,15 @@ func TestProcessHttpConnectWithProxyAuth(t *testing.T) {
 	defer targetClient.Close()
 	defer targetServer.Close()
 
-	server := newHTTPProxyServer(t, "user", "pass", targetServer)
+	const user, password = `user&<`, `pass>"'&amp;`
+	server := newHTTPProxyServer(t, html.EscapeString(user), html.EscapeString(password), targetServer)
 
 	done := make(chan error, 1)
 	go func() {
 		done <- ProcessHttp(conn.NewConn(serverConn), server)
 	}()
 
-	token := base64.StdEncoding.EncodeToString([]byte("user:pass"))
+	token := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
 	req := "CONNECT example.com:443 HTTP/1.1\r\n" +
 		"Host: example.com:443\r\n" +
 		"Proxy-Authorization: Basic " + token + "\r\n\r\n"

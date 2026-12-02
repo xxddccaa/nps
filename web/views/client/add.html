@@ -184,12 +184,9 @@
     </div>
 </div>
 
+<script src="{{.web_base_url}}/static/js/client-command.js?v={{.version}}"></script>
 <script>
 var addedClientTlsEnabled = {{if .tls_enable}}true{{else}}false{{end}};
-
-function encodeClientCommand(value) {
-    return btoa(unescape(encodeURIComponent('nps:' + value)));
-}
 
 function addedCommandRow(labelKey, command) {
     var row = document.createElement('div');
@@ -226,15 +223,14 @@ function showAddedClient(response) {
             var client = result.data;
             var commands = document.getElementById('client-added-commands');
             commands.textContent = '';
-            commands.appendChild(addedCommandRow('word-quicklycommand', encodeClientCommand(
-                client.Remark + '|{{.ip}}:{{.p}}|' + client.VerifyKey + '|false')));
+            var vkey = clientCommandText(client.VerifyKey);
+            commands.appendChild(addedCommandRow('word-quicklycommand', quickClientCommand(client, '{{.ip}}:{{.p}}', false)));
             commands.appendChild(addedCommandRow('word-commandclient',
-                '{{.win}} -server={{.ip}}:{{.p}} -vkey=' + client.VerifyKey + ' -type={{.bridgeType}}'));
+                '{{.win}} -server={{.ip}}:{{.p}} -vkey=' + vkey + ' -type={{.bridgeType}}'));
             if (addedClientTlsEnabled) {
-                commands.appendChild(addedCommandRow('word-tlsquicklycommand', encodeClientCommand(
-                    client.Remark + '|{{.ip}}:{{.tls_p}}|' + client.VerifyKey + '|true')));
+                commands.appendChild(addedCommandRow('word-tlsquicklycommand', quickClientCommand(client, '{{.ip}}:{{.tls_p}}', true)));
                 commands.appendChild(addedCommandRow('word-commandclient-tls',
-                    '{{.win}} -server={{.ip}}:{{.tls_p}} -vkey=' + client.VerifyKey + ' -tls_enable=true'));
+                    '{{.win}} -server={{.ip}}:{{.tls_p}} -vkey=' + vkey + ' -tls_enable=true'));
             }
             var body = $('body');
             if (typeof body.setLang === 'function') body.setLang('#client-added-modal');

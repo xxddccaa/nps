@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"errors"
+	"html"
 	"net"
 	"net/http"
 	"sort"
@@ -87,8 +88,12 @@ func (s *BaseServer) proxyAuth(r *http.Request, c *conn.Conn, u, p string) error
 	return s.doAuth(r, c, u, p, common.ProxyAuthRequiredBytes, "407 Proxy Authentication Required")
 }
 
+func httpAuthAllowed(r *http.Request, storedUser, storedPassword string) bool {
+	return storedUser == "" || storedPassword == "" || common.CheckAuth(r, html.UnescapeString(storedUser), html.UnescapeString(storedPassword))
+}
+
 func (s *BaseServer) doAuth(r *http.Request, c *conn.Conn, u, p, failBytes, errMsg string) error {
-	if u != "" && p != "" && !common.CheckAuth(r, u, p) {
+	if !httpAuthAllowed(r, u, p) {
 		c.Write([]byte(failBytes))
 		c.Close()
 		return errors.New(errMsg)
