@@ -85,7 +85,7 @@ func NewConfig(path string) (c *Config, err error) {
 			case "[common]":
 				c.CommonConfig = dealCommon(nowContent)
 			default:
-				if strings.Index(nowContent, "host") > -1 {
+				if hasHostKey(nowContent) {
 					h := dealHost(nowContent)
 					h.Remark = getTitleContent(c.title[i])
 					c.Hosts = append(c.Hosts, h)
@@ -101,6 +101,17 @@ func NewConfig(path string) (c *Config, err error) {
 		return nil, errors.New("npc config requires a [common] section")
 	}
 	return c, nil
+}
+
+// The key must match exactly: "host" also appears inside "localhost", values and comments of tunnel sections.
+func hasHostKey(s string) bool {
+	for _, v := range splitStr(s) {
+		item := strings.SplitN(v, "=", 2)
+		if len(item) == 2 && strings.TrimSpace(item[0]) == "host" {
+			return true
+		}
+	}
+	return false
 }
 
 func getTitleContent(s string) string {
