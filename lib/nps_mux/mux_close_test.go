@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -174,5 +175,41 @@ func TestMuxConcurrentClose(t *testing.T) {
 	}
 	if ok != 1 {
 		t.Fatalf("%d Close calls succeeded, want exactly 1", ok)
+	}
+}
+
+// A processed ping reply's buffer goes back to windowBuff and may belong to
+// another goroutine. When Close wakes the ping reader it must not parse that
+// buffer again: that is a data race with the buffer's next owner and it records
+// a bogus latency sample, which is what this test observes.
+func TestMuxClosePingReaderIgnoresProcessedReply(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c2.Close() // nobody reads c2, so the mux has no traffic of its own
+	m := NewMux(c1, "tcp", 0)
+	t.Cleanup(func() { _ = m.Close() })
+
+	ts, err := time.Now().Add(-time.Second).UTC().MarshalText()
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := windowBuff.Get()[:len(ts)]
+	copy(buf, ts)
+	m.pingCh <- buf
+	waitUntil(t, "the ping reply to be processed", func() bool {
+		return atomic.LoadUint64(&m.latency) != 0
+	})
+	waitUntil(t, "the ping reader to wait for the next reply", func() bool {
+		return anyHeaderHas(goroutineHeaders("(*Mux).ping.func2"), "[select")
+	})
+	before := atomic.LoadUint64(&m.latency)
+
+	if err := m.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	waitUntil(t, "the ping reader to exit", func() bool {
+		return len(goroutineHeaders("(*Mux).ping.func2")) == 0
+	})
+	if after := atomic.LoadUint64(&m.latency); after != before {
+		t.Fatal("Close made the ping reader record a latency sample from an already processed reply")
 	}
 }
